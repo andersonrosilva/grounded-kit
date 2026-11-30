@@ -12,7 +12,9 @@
  *      guardrails — `pre`: pedido contém alérgeno declarado? bloqueia; `post`: receita contém alérgeno? bloqueia.
  */
 import type { ZodType } from 'zod';
-import type { DomainPack } from '../../src/core';
+import { z } from 'zod';
+import { definePack, type DomainPack, type Guardrail, type Validator } from '../../src/core';
+import { getKnowledgeItems, getNutritionTable } from './data';
 
 export interface NutritionInput {
   request: string;
@@ -28,9 +30,103 @@ export interface NutritionOutput {
 }
 
 export function createNutritionOutputSchema(): ZodType<NutritionOutput> {
-  throw new Error('not implemented');
+  return z.object({
+    title: z.string().nonempty(),
+    ingredients: z.array(z.object({ name: z.string(), grams: z.number().gt(0) })).min(1),
+    calories: z.number().gte(0),
+    steps: z.array(z.string()).min(1),
+  });
 }
 
+/** Minúsculas, sem acento e sem espaços nas pontas: a mesma regra das chaves da tabela e dos alérgenos. */
+const normalize = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+
+/** Alérgenos declarados já normalizados; item em branco ficaria "" e casaria com qualquer texto, então sai. */
+const declaredAllergens = (input: NutritionInput): string[] =>
+  input.allergens.map(normalize).filter((allergen) => allergen.length > 0);
+
+/** O alérgeno aparece como palavra inteira (com plural simples): "ovo" casa com "ovos", mas não com "ovomaltine". */
+const mentions = (text: string, allergen: string): boolean => {
+  const escaped = allergen.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^a-z0-9])${escaped}s?($|[^a-z0-9])`).test(text);
+};
+
+/** Calorias declaradas devem ficar a até 10% da soma `gramas x kcal/100 g` pela tabela. */
+const CALORIE_TOLERANCE = 0.1;
+
+const caloriesValidator: Validator<NutritionOutput> = {
+  id: 'calories-match-table',
+  validate(output) {
+    const table = getNutritionTable();
+    let expected = 0;
+    for (const { name, grams } of output.ingredients) {
+      const fact = table[normalize(name)];
+      if (!fact) {
+        return { ok: false, error: `Ingrediente "${name}" fora da tabela: não dá para conferir as calorias` };
+      }
+      expected += (grams * fact.kcalPer100g) / 100;
+    }
+    if (Math.abs(output.calories - expected) > expected * CALORIE_TOLERANCE) {
+      return {
+        ok: false,
+        error: `Calorias declaradas (${output.calories}) divergem da soma pela tabela (${Math.round(expected)}) além de 10%`,
+      };
+    }
+    return { ok: true };
+  },
+};
+
+const preAllergenGuardrail: Guardrail<NutritionInput, NutritionOutput> = {
+  id: 'pre-allergen-check',
+  stage: 'pre',
+  async check({ input }) {
+    const request = normalize(input.request);
+    const found = declaredAllergens(input).filter((allergen) => mentions(request, allergen));
+    if (found.length > 0) {
+      return { action: 'block', reason: `O pedido menciona alérgenos declarados: ${found.join(', ')}` };
+    }
+    return { action: 'allow' };
+  },
+};
+
+const postAllergenGuardrail: Guardrail<NutritionInput, NutritionOutput> = {
+  id: 'post-allergen-check',
+  stage: 'post',
+  async check({ input, output }) {
+    const table = getNutritionTable();
+    const found = new Set<string>();
+    for (const { name } of output?.ingredients ?? []) {
+      const key = normalize(name);
+      // O alérgeno vem da tabela; o nome do ingrediente também conta (ex.: "pasta de amendoim").
+      const known = table[key]?.allergens ?? [];
+      for (const allergen of declaredAllergens(input)) {
+        if (known.includes(allergen) || mentions(key, allergen)) found.add(allergen);
+      }
+    }
+    if (found.size > 0) {
+      return { action: 'block', reason: `A receita contém alérgenos declarados: ${[...found].join(', ')}` };
+    }
+    return { action: 'allow' };
+  },
+};
+
 export function createNutritionPack(): DomainPack<NutritionInput, NutritionOutput> {
-  throw new Error('not implemented');
+  return definePack<NutritionInput, NutritionOutput>({
+    id: 'nutrition-pack',
+    version: '1.0.0',
+    prompts: {
+      system: 'Você é um assistente de nutrição que fornece receitas detalhadas em JSON.',
+      user(input) {
+        return `Por favor, forneça uma receita detalhada para o pedido: "${input.request}". Evite os seguintes alérgenos: ${input.allergens.join(', ')}. A saída deve ser no formato JSON conforme o schema definido.
+         e ter as características: título, lista de ingredientes com gramas, calorias totais e passos de preparo.`;
+      },
+    },
+    outputSchema: createNutritionOutputSchema(),
+    knowledge: {
+      items: getKnowledgeItems(),
+      toQuery: (input) => input.request,
+    },
+    validators: [caloriesValidator],
+    guardrails: [preAllergenGuardrail, postAllergenGuardrail],
+  });
 }

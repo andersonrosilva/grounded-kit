@@ -14,7 +14,7 @@
 import type { ZodType } from 'zod';
 import { z } from 'zod';
 import { definePack, type DomainPack, type Guardrail, type Validator } from '../../src/core';
-import { getKnowledgeItems, getNutritionTable } from './data';
+import { getKnowledgeItems, getNutritionTable, type PackData } from './data';
 
 export interface NutritionInput {
   request: string;
@@ -39,7 +39,8 @@ export function createNutritionOutputSchema(): ZodType<NutritionOutput> {
 }
 
 /** Minúsculas, sem acento e sem espaços nas pontas: a mesma regra das chaves da tabela e dos alérgenos. */
-const normalize = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+const normalize = (text: string): string =>
+  text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 
 /** Alérgenos declarados já normalizados; item em branco ficaria "" e casaria com qualquer texto, então sai. */
 const declaredAllergens = (input: NutritionInput): string[] =>
@@ -54,15 +55,19 @@ const mentions = (text: string, allergen: string): boolean => {
 /** Calorias declaradas devem ficar a até 10% da soma `gramas x kcal/100 g` pela tabela. */
 const CALORIE_TOLERANCE = 0.1;
 
-const caloriesValidator: Validator<NutritionOutput> = {
+type NutritionTable = PackData['table'];
+
+const createCaloriesValidator = (table: NutritionTable): Validator<NutritionOutput> => ({
   id: 'calories-match-table',
   validate(output) {
-    const table = getNutritionTable();
     let expected = 0;
     for (const { name, grams } of output.ingredients) {
       const fact = table[normalize(name)];
       if (!fact) {
-        return { ok: false, error: `Ingrediente "${name}" fora da tabela: não dá para conferir as calorias` };
+        return {
+          ok: false,
+          error: `Ingrediente "${name}" fora da tabela: não dá para conferir as calorias`,
+        };
       }
       expected += (grams * fact.kcalPer100g) / 100;
     }
@@ -74,7 +79,7 @@ const caloriesValidator: Validator<NutritionOutput> = {
     }
     return { ok: true };
   },
-};
+});
 
 const preAllergenGuardrail: Guardrail<NutritionInput, NutritionOutput> = {
   id: 'pre-allergen-check',
@@ -83,17 +88,21 @@ const preAllergenGuardrail: Guardrail<NutritionInput, NutritionOutput> = {
     const request = normalize(input.request);
     const found = declaredAllergens(input).filter((allergen) => mentions(request, allergen));
     if (found.length > 0) {
-      return { action: 'block', reason: `O pedido menciona alérgenos declarados: ${found.join(', ')}` };
+      return {
+        action: 'block',
+        reason: `O pedido menciona alérgenos declarados: ${found.join(', ')}`,
+      };
     }
     return { action: 'allow' };
   },
 };
 
-const postAllergenGuardrail: Guardrail<NutritionInput, NutritionOutput> = {
+const createPostAllergenGuardrail = (
+  table: NutritionTable,
+): Guardrail<NutritionInput, NutritionOutput> => ({
   id: 'post-allergen-check',
   stage: 'post',
   async check({ input, output }) {
-    const table = getNutritionTable();
     const found = new Set<string>();
     for (const { name } of output?.ingredients ?? []) {
       const key = normalize(name);
@@ -104,13 +113,22 @@ const postAllergenGuardrail: Guardrail<NutritionInput, NutritionOutput> = {
       }
     }
     if (found.size > 0) {
-      return { action: 'block', reason: `A receita contém alérgenos declarados: ${[...found].join(', ')}` };
+      return {
+        action: 'block',
+        reason: `A receita contém alérgenos declarados: ${[...found].join(', ')}`,
+      };
     }
     return { action: 'allow' };
   },
-};
+});
 
-export function createNutritionPack(): DomainPack<NutritionInput, NutritionOutput> {
+/**
+ * Cria o pack. Sem argumento, usa os dados de `data.ts` (fixture dos testes, sem banco); com `data`, usa os itens e a
+ * tabela recebidos (ex.: lidos do Postgres por `loadPackDataFromDb`). A política (guardrails e validator) é a mesma.
+ */
+export function createNutritionPack(
+  data: PackData = { items: getKnowledgeItems(), table: getNutritionTable() },
+): DomainPack<NutritionInput, NutritionOutput> {
   return definePack<NutritionInput, NutritionOutput>({
     id: 'nutrition-pack',
     version: '1.0.0',
@@ -123,10 +141,10 @@ export function createNutritionPack(): DomainPack<NutritionInput, NutritionOutpu
     },
     outputSchema: createNutritionOutputSchema(),
     knowledge: {
-      items: getKnowledgeItems(),
+      items: data.items,
       toQuery: (input) => input.request,
     },
-    validators: [caloriesValidator],
-    guardrails: [preAllergenGuardrail, postAllergenGuardrail],
+    validators: [createCaloriesValidator(data.table)],
+    guardrails: [preAllergenGuardrail, createPostAllergenGuardrail(data.table)],
   });
 }

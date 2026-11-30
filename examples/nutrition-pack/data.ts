@@ -20,6 +20,12 @@ export interface NutritionFact {
   allergens?: readonly string[];
 }
 
+/** Dados do pack: itens de conhecimento (receitas) e a tabela nutricional. Vêm de `data.ts` ou do Postgres. */
+export interface PackData {
+  items: KnowledgeItem[];
+  table: Readonly<Record<string, NutritionFact>>;
+}
+
 const NUTRITION_TABLE: Readonly<Record<string, NutritionFact>> = {
   'arroz branco cozido': { kcalPer100g: 130 },
   'feijao carioca cozido': { kcalPer100g: 80 },

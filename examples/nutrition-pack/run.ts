@@ -12,11 +12,18 @@
  * Não há chamada a `main()` no módulo: execute-o por um script (ex.: com `tsx`).
  */
 import { Pool } from 'pg';
-import { createPipeline, type DomainPack, type Provider, type RunResult, type Tracer } from '../../src/core';
+import {
+  createPipeline,
+  type DomainPack,
+  type Provider,
+  type RunResult,
+  type Tracer,
+} from '../../src/core';
 import { createGeminiEmbeddings, createGeminiProvider } from '../../src/providers/gemini';
 import { indexKnowledge, type Embeddings } from '../../src/retrieval';
 import { createConsoleTracer } from '../../src/ops';
-import { createNutritionPack, type NutritionInput, type NutritionOutput } from './pack';
+import { type NutritionInput, type NutritionOutput } from './pack';
+import { loadPack } from './pack-source';
 import { createPgVectorStore, type PgVectorStore } from '../../src/retrieval/pgvector';
 
 export interface RunConfig {
@@ -170,14 +177,16 @@ export async function main(
 ): Promise<void> {
   const config = readConfig(env);
   const deps = buildDeps(config);
-  const pack = createNutritionPack();
+  const pack = await loadPack(env);
 
   try {
     const { indexed } = await ingest(pack, deps);
     log(`Base indexada: ${indexed} receita(s).`);
 
     for (const [name, input] of Object.entries(EXAMPLE_INPUTS)) {
-      log(`\n== ${name}: "${input.request}" (alérgenos: ${input.allergens.join(', ') || 'nenhum'})`);
+      log(
+        `\n== ${name}: "${input.request}" (alérgenos: ${input.allergens.join(', ') || 'nenhum'})`,
+      );
       const result = await consult(pack, deps, input, createConsoleTracer({ log }));
       log(formatResult(result));
     }

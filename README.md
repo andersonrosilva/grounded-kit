@@ -6,7 +6,9 @@ estruturada (Zod), guardrails e RAG. O domínio entra por um *domain pack*.
 > **Estado: implementação em andamento, trilha manual.** O núcleo, a qualidade, o retrieval (pgvector), o tracer, os
 > adaptadores Ollama e Gemini (geração e embeddings) e o pack de exemplo com o quickstart (`run.ts`) estão
 > implementados e testados. O quickstart (`pnpm quickstart`) já rodou ponta a ponta com Gemini e pgvector reais, e a
-> reindexação (`pnpm db:reindex`) também (passo 7). Contexto completo em `docs/`.
+> reindexação (`pnpm db:reindex`) também (passo 7). O pack pode ler receitas e tabela nutricional do Postgres com
+> `PACK_SOURCE=db` (epic-003: `loadPackDataFromDb`, `createNutritionPack(data?)`); sem a variável usa `data.ts`.
+> Contexto completo em `docs/`.
 
 ## Instalação (você roda; o `package.json` não traz versões de propósito)
 ```powershell

@@ -16,7 +16,7 @@ import { createGeminiEmbeddings } from '../../src/providers/gemini';
 import { indexKnowledge, type Embeddings } from '../../src/retrieval';
 import { createPgVectorStore, type PgClientLike } from '../../src/retrieval/pgvector';
 import { readConfig } from './run';
-import { createNutritionPack } from './pack';
+import { loadPack } from './pack-source';
 
 /** Mesmo padrão e mesma regra de nome do adaptador pgvector. */
 const DEFAULT_TABLE = 'knowledge_vectors';
@@ -78,7 +78,7 @@ export async function main(
   const pool = new Pool({ connectionString: config.databaseUrl });
 
   try {
-    const { indexed } = await rebuildIndex(createNutritionPack(), { embeddings, client: pool });
+    const { indexed } = await rebuildIndex(await loadPack(env), { embeddings, client: pool });
     log(
       `Índice reconstruído: ${indexed} receita(s) com ${embeddings.id} (${embeddings.dimensions} dimensões).`,
     );

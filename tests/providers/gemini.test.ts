@@ -147,6 +147,27 @@ describe('createGeminiProvider', () => {
     expect(providerError.message).not.toContain(API_KEY);
   });
 
+  it('inclui o código de erro da API (error.status) na mensagem, sem o texto livre', async () => {
+    const { provider } = make(() =>
+      jsonResponse({ error: { status: 'NOT_FOUND', message: `modelo de ${API_KEY} não existe` } }, 404),
+    );
+
+    const error = (await provider.generate({ prompt: 'x' }).catch((e: unknown) => e)) as ProviderError;
+
+    expect(error.message).toContain('404');
+    expect(error.message).toContain('NOT_FOUND');
+    expect(error.message).not.toContain(API_KEY);
+    expect(error.message).not.toContain('modelo de');
+  });
+
+  it('error.status fora do formato de código (texto livre, chave) é ignorado', async () => {
+    const { provider } = make(() => jsonResponse({ error: { status: `chave ${API_KEY} inválida` } }, 400));
+
+    const error = (await provider.generate({ prompt: 'x' }).catch((e: unknown) => e)) as ProviderError;
+
+    expect(error.message).toBe('Gemini respondeu com HTTP 400');
+  });
+
   it('a chave de API nunca aparece em mensagens de erro, nem de falha de rede (CR-04)', async () => {
     const { provider } = make(() => {
       throw new TypeError(`fetch failed: https://exemplo?key=${API_KEY}`);

@@ -51,6 +51,21 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
+ * Código de erro da API (`error.status`, ex.: `NOT_FOUND`, `PERMISSION_DENIED`), para diagnóstico.
+ * Só entra na mensagem se tiver o formato de um código (maiúsculas e `_`): o texto livre do erro fica de fora,
+ * porque pode citar a chave (CR-04).
+ */
+async function errorCode(response: Response): Promise<string | undefined> {
+  try {
+    const body: unknown = await response.json();
+    const status = isRecord(body) && isRecord(body.error) ? body.error.status : undefined;
+    return typeof status === 'string' && /^[A-Z][A-Z_]{1,40}$/.test(status) ? status : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * POST JSON no Gemini e devolve o corpo já convertido. Toda falha de infraestrutura vira `ProviderError` (regra 11).
  * A chave vai só no header e nunca aparece em mensagem de erro: sem `cause`, sem a mensagem original do `fetch`
  * (pode conter a URL/chave) e sem o corpo da resposta (CR-04).
@@ -80,7 +95,11 @@ async function postGemini(
   }
 
   if (!response.ok) {
-    throw new ProviderError(`Gemini respondeu com HTTP ${response.status}`, providerId);
+    const code = await errorCode(response);
+    throw new ProviderError(
+      `Gemini respondeu com HTTP ${response.status}${code ? ` (${code})` : ''}`,
+      providerId,
+    );
   }
 
   let data: unknown;

@@ -1,7 +1,11 @@
 // [Epic 003 · Injeção de dados] `createNutritionPack(data?)`: sem argumento mantém o comportamento de `data.ts`; com
 // argumento usa os itens e a tabela recebidos, nos guardrails e no validator também. E `loadPack` (PACK_SOURCE).
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { getKnowledgeItems } from '../../examples/nutrition-pack/data';
+import { TACO_FOOD_COLUMNS } from '../../examples/nutrition-pack/load-dataset';
 import { createNutritionPack } from '../../examples/nutrition-pack/pack';
 import { loadPack } from '../../examples/nutrition-pack/pack-source';
 
@@ -64,6 +68,48 @@ describe('loadPack (PACK_SOURCE)', () => {
 
   it('valor desconhecido falha citando só o nome da variável', async () => {
     await expect(loadPack({ PACK_SOURCE: 'nuvem' })).rejects.toThrow(/PACK_SOURCE/);
+  });
+
+  it('com PACK_DATA_DIR, a TACO amplia as calorias e os alérgenos da base prevalecem', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pack-taco-'));
+    try {
+      writeFileSync(
+        join(dir, TACO_FOOD_COLUMNS.file),
+        'Nome, Energia (kcal),\nMamão papaia cru, 40,\nLeite integral, 999,\nAbacate cru, NA,\n',
+        'utf8',
+      );
+      const pack = await loadPack({ PACK_DATA_DIR: dir });
+      const validator = pack.validators?.[0];
+      const output = (name: string, grams: number, calories: number) => ({
+        title: 't',
+        ingredients: [{ name, grams }],
+        calories,
+        steps: ['s'],
+      });
+
+      // Alimento só da TACO passa (200 g x 40 kcal/100 g = 80).
+      expect(await validator?.validate(output('Mamão papaia cru', 200, 80))).toEqual({ ok: true });
+      // Chave em comum: a base (60 kcal) prevalece sobre a TACO (999) e mantém o alérgeno.
+      expect(await validator?.validate(output('leite integral', 100, 60))).toEqual({ ok: true });
+      const post = pack.guardrails?.find((guardrail) => guardrail.stage === 'post');
+      const verdict = await post?.check({
+        input: { request: 'x', allergens: ['leite'] },
+        output: output('leite integral', 100, 60),
+      });
+      expect(verdict).toMatchObject({ action: 'block' });
+      // Linha descartada (NA) continua fora da tabela.
+      expect(await validator?.validate(output('abacate cru', 100, 100))).toMatchObject({
+        ok: false,
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('PACK_DATA_DIR inexistente falha citando o caminho resolvido', async () => {
+    await expect(loadPack({ PACK_DATA_DIR: './pasta-inexistente-xyz' })).rejects.toThrow(
+      /pasta-inexistente-xyz/,
+    );
   });
 
   it('"db" sem DATABASE_URL falha pedindo a variável, sem abrir conexão', async () => {

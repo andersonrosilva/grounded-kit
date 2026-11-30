@@ -5,25 +5,51 @@
  * Usado por `run.ts` (quickstart) e `reindex.ts`. Nunca loga nem inclui a connection string em mensagens (regra 18).
  */
 import type { DomainPack } from '../../src/core';
+import { getKnowledgeItems, getNutritionTable, type PackData } from './data';
 import { createDb } from './db/client';
 import { loadPackDataFromDb } from './db/repository';
+import {
+  loadNutritionTableFromDataset,
+  resolveDatasetDir,
+  TACO_FOOD_COLUMNS,
+} from './load-dataset';
 import { createNutritionPack, type NutritionInput, type NutritionOutput } from './pack';
 
 export const PACK_SOURCE_ENV = 'PACK_SOURCE';
 
-export async function loadPack(
+/**
+ * Com `PACK_DATA_DIR` definida, a TACO amplia a tabela nutricional (kcal por 100 g) usada pelo validator de calorias.
+ * A TACO não tem alérgenos (CR-02: política e alérgenos são do pack), então a tabela da fonte base (data.ts ou banco)
+ * PREVALECE nas chaves em comum e mantém seus alérgenos. Alimento só da TACO entra com kcal e sem alérgenos.
+ * Sem a variável, nada muda. Os itens de conhecimento (receitas) não mudam.
+ */
+async function withTacoTable(
+  base: PackData,
   env: Record<string, string | undefined>,
-): Promise<DomainPack<NutritionInput, NutritionOutput>> {
+): Promise<PackData> {
+  const dir = resolveDatasetDir(env);
+  if (!dir) return base;
+  const taco = await loadNutritionTableFromDataset(dir, TACO_FOOD_COLUMNS, { maxItems: Infinity });
+  return { items: base.items, table: { ...taco.items, ...base.table } };
+}
+
+async function loadBaseData(env: Record<string, string | undefined>): Promise<PackData> {
   const source = env[PACK_SOURCE_ENV]?.trim() || 'file';
-  if (source === 'file') return createNutritionPack();
+  if (source === 'file') return { items: getKnowledgeItems(), table: getNutritionTable() };
   if (source !== 'db') {
     throw new Error(`${PACK_SOURCE_ENV} inválida: use "file" ou "db".`);
   }
 
   const connection = createDb(env);
   try {
-    return createNutritionPack(await loadPackDataFromDb(connection.db));
+    return await loadPackDataFromDb(connection.db);
   } finally {
     await connection.close();
   }
+}
+
+export async function loadPack(
+  env: Record<string, string | undefined>,
+): Promise<DomainPack<NutritionInput, NutritionOutput>> {
+  return createNutritionPack(await withTacoTable(await loadBaseData(env), env));
 }

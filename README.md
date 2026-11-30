@@ -4,8 +4,9 @@ Motor de IA reutilizável e **agnóstico de domínio**: pipeline `retrieve → g
 estruturada (Zod), guardrails e RAG. O domínio entra por um *domain pack*.
 
 > **Estado: implementação em andamento, trilha manual.** O núcleo, a qualidade, o retrieval (pgvector), o tracer, os
-> adaptadores Ollama e Gemini e o pack de exemplo (`pack.ts`) estão implementados e testados. Faltam o quickstart
-> (`run.ts`) e a integração ponta a ponta com pgvector. Contexto completo em `docs/`.
+> adaptadores Ollama e Gemini (geração e embeddings) e o pack de exemplo com o quickstart (`run.ts`) estão
+> implementados e testados. Falta executar ponta a ponta com Gemini e pgvector reais e a reindexação (passo 7).
+> Contexto completo em `docs/`.
 
 ## Instalação (você roda; o `package.json` não traz versões de propósito)
 ```powershell
@@ -25,8 +26,8 @@ Depois: `pnpm typecheck`, `pnpm test`, `pnpm lint`, `pnpm build`.
 | 2 | Qualidade, prompt e pipeline (com fakes) | `src/quality/*`, `src/core/prompt.ts`, `pipeline.ts`, `tests/fakes/*` | feito |
 | 3 | Retrieval: ingestão/consulta e pgvector | `src/retrieval/*` | feito (memory-store desabilitado) |
 | 4 | Tracer mínimo | `src/ops/*` | feito |
-| 5 | Adaptadores Ollama e Gemini | `src/providers/*` | feito |
-| 6 | Pack de exemplo, quickstart e teste de arquitetura | `examples/nutrition-pack/*`, `tests/architecture/*` | `pack.ts` e teste de arquitetura feitos; `run.ts` pendente |
+| 5 | Adaptadores Ollama e Gemini (geração e embeddings) | `src/providers/*` | feito |
+| 6 | Pack de exemplo, quickstart e teste de arquitetura | `examples/nutrition-pack/*`, `tests/architecture/*` | feito (execução real pendente de chave e Postgres) |
 | 7 | Integração com pgvector real e reindexação | `PGVECTOR_URL`, docker-compose do epic-003 | pendente |
 
 Depois da trilha manual: migração para LangChain/OpenRouter.
@@ -74,6 +75,13 @@ Uma consulta percorre sempre as mesmas etapas, e o resultado é um de três: `ok
 - **Gemini: a chave nunca vaza (CR-04).** Vai só no header `x-goog-api-key`, nunca na URL. Falha de rede vira
   `ProviderError` **sem `cause`** e sem a mensagem original, porque o erro do `fetch` pode conter a URL com a chave.
   (O Ollama preserva a causa, pois não há segredo.)
+- **Gemini também faz os embeddings.** `createGeminiEmbeddings` usa `batchEmbedContents` em lotes de 100 e envia a
+  dimensão em `outputDimensionality`. O port `Embeddings` tem um `embed` só, então não há `taskType` (documento ×
+  consulta). Trocar de modelo ou de dimensão exige reindexar (regra 17).
+- **Quickstart em etapas testáveis (`run.ts`).** `readConfig` (ambiente, só nomes nos erros), `buildDeps` (provider,
+  embeddings e store pgvector, sem abrir conexão), `ingest` (`ensureSchema` antes de indexar), `consult` (pipeline
+  para um input) e `formatResult`/`main`. `env` e `log` são parâmetros; o pool é fechado num `finally`. Os inputs são
+  fixos (um `ok` e um `blocked`); o playground ainda roda em modo mock e não está ligado ao kit real.
 - **Pack de nutrição: a política mora no pack (CR-02).** Alérgenos são restrição, verificada por guardrails `pre`
   (pedido) e `post` (receita, pelo mapa de alérgenos da tabela). O validator confere as calorias declaradas contra a
   tabela, com tolerância de 10%; ingrediente fora da tabela reprova. Texto e alérgenos são normalizados (minúsculas,

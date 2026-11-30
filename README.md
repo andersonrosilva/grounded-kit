@@ -53,6 +53,54 @@ Uma consulta percorre sempre as mesmas etapas, e o resultado é um de três: `ok
    **revalidado** pelo schema e pelos validators (regra 8); `allow` devolve `ok`.
 5. **Esgotou as tentativas:** `invalid`, com os erros da última volta e o número de tentativas.
 
+### Onde o pack e a tabela vetorial entram
+
+O **motor** decide a ordem das etapas. O **pack** fornece o conteúdo de cada etapa. A **tabela vetorial**
+(`knowledge_vectors`) só é consultada na etapa Retrieve; ela é um índice derivado, preenchido na ingestão e
+reconstruível a qualquer hora (`pnpm db:reindex`). Os dados do pack vêm de `data.ts` ou do Postgres, conforme
+`PACK_SOURCE`.
+
+```mermaid
+flowchart LR
+  subgraph FONTE["Fonte dos dados (PACK_SOURCE)"]
+    F1["data.ts<br/>(padrão: file)"]
+    F2[("Postgres<br/>recipes, foods, ...<br/>(db)")]
+  end
+
+  F1 --> PACK
+  F2 -->|loadPackDataFromDb| PACK
+
+  subgraph PACK["Pack de nutrição (domínio)"]
+    P1["knowledge + toQuery"]
+    P2["guardrail pre"]
+    P3["prompts system e user"]
+    P4["outputSchema"]
+    P5["validator de calorias"]
+    P6["guardrail post"]
+  end
+
+  P1 -.->|ingestão: itens → embeddings| VEC[("knowledge_vectors<br/>índice derivado")]
+
+  subgraph MOTOR["Motor (pipeline)"]
+    S0["input do usuário"] --> S1["1 PRE guardrails"]
+    S1 --> S2["2 RETRIEVE"]
+    S2 --> S3["3 montar prompt"]
+    S3 --> S4["4 gerar (Gemini)"]
+    S4 --> S5["5 validar e retry"]
+    S5 --> S6["6 POST guardrails"]
+    S6 --> OUT["ok | blocked | invalid"]
+  end
+
+  P2 -.-> S1
+  P1 -.-> S2
+  P3 -.-> S3
+  P4 -.-> S4
+  P4 -.-> S5
+  P5 -.-> S5
+  P6 -.-> S6
+  S2 <-->|vetor do pedido ↔ top K| VEC
+```
+
 ### Decisões de design (o porquê)
 
 - **Guardrail ≠ Validator (ADR-002).** Guardrail é política (permite, bloqueia ou modifica). Validator é fato

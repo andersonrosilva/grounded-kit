@@ -4,10 +4,16 @@
  *
  * Idempotente (regra 10): rodar N vezes dá o mesmo estado. Alimentos e receitas são atualizados por chave/id; os
  * ingredientes de cada receita são substituídos por inteiro. Tudo numa transação: ou entra tudo, ou nada.
+ * Com `--taco` (`pnpm db:seed -- --taco`), depois do sintético, adiciona os alimentos da TACO (`seedTaco`).
  * Não imprime a connection string (CR-04).
  */
 import { count, inArray, sql } from 'drizzle-orm';
 import { pathToFileURL } from 'node:url';
+import {
+  loadNutritionTableFromDataset,
+  resolveDatasetDir,
+  TACO_FOOD_COLUMNS,
+} from '../load-dataset';
 import { createDb, type Db } from './client';
 import { allergens, foodAllergens, foods, recipeIngredients, recipes } from './schema';
 import { SEED_ALLERGENS, SEED_FOODS, SEED_RECIPES } from './seed-data';
@@ -117,13 +123,62 @@ export async function seedSynthetic(db: Db): Promise<SeedSummary> {
   };
 }
 
-async function main(): Promise<void> {
+export interface TacoSummary {
+  /** Linhas lidas do CSV. */
+  rowsRead: number;
+  /** Descartadas por energia inutilizável (`NA`, vazia, `*`). */
+  skipped: number;
+  /** Alimentos novos gravados (chave que ainda não existia). */
+  inserted: number;
+  /** Alimentos da TACO cuja chave já existia e foi mantida (a sintética prevalece). */
+  kept: number;
+}
+
+/**
+ * Adiciona os alimentos da TACO (`source = 'taco'`) SEM alterar nenhuma chave já existente: em conflito vale a linha
+ * que já está no banco (a sintética). Sem alérgenos (a TACO não os traz) e sem tocar em receitas. Idempotente.
+ * Exige `PACK_DATA_DIR`; o dataset é dado de terceiros e só é lido localmente (CR-04, `docs/DATA_SOURCES.md`).
+ */
+export async function seedTaco(
+  db: Db,
+  env: Record<string, string | undefined>,
+): Promise<TacoSummary> {
+  const dir = resolveDatasetDir(env);
+  if (!dir) throw new Error('--taco exige PACK_DATA_DIR apontando para a pasta da TACO.');
+  const taco = await loadNutritionTableFromDataset(dir, TACO_FOOD_COLUMNS, { maxItems: Infinity });
+
+  const rows = Object.entries(taco.items).map(([key, fact]) => ({
+    key,
+    name: key, // o loader entrega só a chave normalizada; o nome original não é guardado
+    kcalPer100g: fact.kcalPer100g,
+    source: 'taco',
+  }));
+  const inserted =
+    rows.length === 0
+      ? []
+      : await db.insert(foods).values(rows).onConflictDoNothing().returning({ key: foods.key });
+
+  return {
+    rowsRead: taco.rowsRead,
+    skipped: taco.skipped,
+    inserted: inserted.length,
+    kept: rows.length - inserted.length,
+  };
+}
+
+async function main(argv: readonly string[]): Promise<void> {
   const { db, close } = createDb(process.env);
   try {
     const summary = await seedSynthetic(db);
     console.log(
       `Seed concluído — alérgenos: ${summary.allergens}, alimentos: ${summary.foods}, receitas: ${summary.recipes}, ingredientes: ${summary.recipeIngredients}.`,
     );
+    if (argv.includes('--taco')) {
+      const taco = await seedTaco(db, process.env);
+      console.log(
+        `TACO — linhas lidas: ${taco.rowsRead}, descartadas: ${taco.skipped}, novos alimentos: ${taco.inserted}, já existentes (mantidos): ${taco.kept}.`,
+      );
+    }
   } finally {
     await close();
   }
@@ -131,7 +186,7 @@ async function main(): Promise<void> {
 
 // Só executa quando chamado como script (`pnpm db:seed`); importar `seedSynthetic` em outro arquivo não dispara a carga.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch((error: unknown) => {
+  main(process.argv.slice(2)).catch((error: unknown) => {
     const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
     const code = (cause as { code?: string } | null)?.code;
     const detail =

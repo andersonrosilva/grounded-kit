@@ -8,8 +8,9 @@ estruturada (Zod), guardrails e RAG. O domínio entra por um *domain pack*.
 > implementados e testados. O quickstart (`pnpm quickstart`) já rodou ponta a ponta com Gemini e pgvector reais, e a
 > reindexação (`pnpm db:reindex`) também (passo 7). O pack pode ler receitas e tabela nutricional do Postgres com
 > `PACK_SOURCE=db` (epic-003: `loadPackDataFromDb`, `createNutritionPack(data?)`); sem a variável usa `data.ts`. Com
-> `PACK_DATA_DIR` apontando para a TACO (local, fora do git), ela amplia a tabela de calorias do validator; o
-> quickstart já rodou assim, com `PACK_SOURCE=file` e `db`.
+> `PACK_DATA_DIR` apontando para a TACO (local, fora do git), ela amplia a tabela de calorias do validator, e
+> `pnpm db:seed -- --taco` grava os alimentos dela no banco (sem alterar chaves existentes); o quickstart já rodou
+> assim, com `PACK_SOURCE=file` e `db`.
 > Contexto completo em `docs/`.
 
 ## Instalação (você roda; o `package.json` não traz versões de propósito)
@@ -156,7 +157,7 @@ flowchart LR
 - Os testes do memory-store estão desabilitados (tudo roda em Postgres/pgvector), e há `todo` nos contratos de
   `tests/contract/*`.
 - O `pipeline.end` não é emitido quando o provider lança `ProviderError`.
-- A TACO não vai para o banco (`pnpm db:seed -- --taco` não existe): ela é lida do CSV na hora de montar o pack.
+- No banco, o nome do alimento da TACO é a chave normalizada (o loader não devolve o nome original).
 - Alimento só da TACO não tem alérgenos, então o guardrail `post` não o bloqueia; falta um mapa de alérgenos mais amplo.
 
 ## Regras críticas (resumo)

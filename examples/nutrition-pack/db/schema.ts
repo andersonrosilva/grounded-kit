@@ -28,7 +28,7 @@ export const allergens = pgTable('allergens', {
   code: text('code').primaryKey(),
 });
 
-/** Alimentos e valor nutricional. `source` diz de onde veio a linha: 'synthetic' (seed) ou 'taco' (carga futura). */
+/** Alimentos e valor nutricional. `source` diz de onde veio a linha: 'synthetic' (seed) ou 'taco' (`pnpm db:seed -- --taco`). */
 export const foods = pgTable('foods', {
   key: text('key').primaryKey(),
   name: text('name').notNull(),

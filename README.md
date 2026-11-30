@@ -7,7 +7,9 @@ estruturada (Zod), guardrails e RAG. O domínio entra por um *domain pack*.
 > adaptadores Ollama e Gemini (geração e embeddings) e o pack de exemplo com o quickstart (`run.ts`) estão
 > implementados e testados. O quickstart (`pnpm quickstart`) já rodou ponta a ponta com Gemini e pgvector reais, e a
 > reindexação (`pnpm db:reindex`) também (passo 7). O pack pode ler receitas e tabela nutricional do Postgres com
-> `PACK_SOURCE=db` (epic-003: `loadPackDataFromDb`, `createNutritionPack(data?)`); sem a variável usa `data.ts`.
+> `PACK_SOURCE=db` (epic-003: `loadPackDataFromDb`, `createNutritionPack(data?)`); sem a variável usa `data.ts`. Com
+> `PACK_DATA_DIR` apontando para a TACO (local, fora do git), ela amplia a tabela de calorias do validator; o
+> quickstart já rodou assim, com `PACK_SOURCE=file` e `db`.
 > Contexto completo em `docs/`.
 
 ## Instalação (você roda; o `package.json` não traz versões de propósito)
@@ -137,6 +139,13 @@ flowchart LR
   tabela, com tolerância de 10%; ingrediente fora da tabela reprova. Texto e alérgenos são normalizados (minúsculas,
   sem acento, sem espaços) e alérgeno em branco é descartado, para não casar com qualquer pedido. A busca é por
   **palavra inteira** (com plural simples): "ovo" casa com "ovos", mas não com "ovomaltine".
+- **TACO amplia a tabela de calorias, sem trazer alérgenos (`pack-source.ts`).** Com `PACK_DATA_DIR`, `loadPack`
+  junta a TACO (`loadNutritionTableFromDataset`) à tabela da fonte base, e a base **prevalece** nas chaves em comum
+  (mantém calorias e alérgenos). Alimento só da TACO entra sem alérgenos; por isso o guardrail `post` não o pega
+  (limitação conhecida). A TACO é dado de terceiros e só é lida localmente (CR-04, `docs/DATA_SOURCES.md`).
+- **O modelo precisa saber os nomes válidos (`pack.ts`).** O validator de calorias compara o ingrediente por chave
+  exata. Por isso o prompt lista até 15 nomes da tabela parecidos com o pedido, e o erro de ingrediente fora da tabela
+  sugere até 5 (`suggestFoods`, por palavras em comum). Sem isso, o modelo repetia um nome inexistente nas 3 tentativas.
 - **Modelo e dimensão são configuração (regras 16 e 17).** O `id` do `Embeddings` inclui o modelo. Se modelo ou
   dimensão divergirem do índice, é preciso reindexar.
 
@@ -147,6 +156,8 @@ flowchart LR
 - Os testes do memory-store estão desabilitados (tudo roda em Postgres/pgvector), e há `todo` nos contratos de
   `tests/contract/*`.
 - O `pipeline.end` não é emitido quando o provider lança `ProviderError`.
+- A TACO não vai para o banco (`pnpm db:seed -- --taco` não existe): ela é lida do CSV na hora de montar o pack.
+- Alimento só da TACO não tem alérgenos, então o guardrail `post` não o bloqueia; falta um mapa de alérgenos mais amplo.
 
 ## Regras críticas (resumo)
 1. O core não conhece domínio. 2. Política fica no pack. 3. Saída sempre validada por schema.

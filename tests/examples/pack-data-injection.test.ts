@@ -43,6 +43,30 @@ describe('createNutritionPack(data?)', () => {
     expect(await validator?.validate(outside)).toMatchObject({ ok: false });
   });
 
+  it('ingrediente fora da tabela: o erro sugere nomes válidos e o prompt os lista', async () => {
+    const table = {
+      'peito de frango grelhado': { kcalPer100g: 160 },
+      'frango asa com pele crua': { kcalPer100g: 200 },
+      tomate: { kcalPer100g: 20 },
+    };
+    const pack = createNutritionPack({ items: CUSTOM_ITEMS, table });
+
+    const result = await pack.validators?.[0]?.validate({
+      title: 't',
+      ingredients: [{ name: 'Peito de frango', grams: 100 }],
+      calories: 160,
+      steps: ['s'],
+    });
+    expect(result).toMatchObject({ ok: false });
+    const error = result && !result.ok ? result.error : '';
+    expect(error).toContain('peito de frango grelhado');
+    expect(error).not.toContain('tomate');
+
+    const prompt = pack.prompts.user({ request: 'prato com frango', allergens: [] }, []);
+    expect(prompt).toContain('peito de frango grelhado');
+    expect(prompt).not.toContain('tomate');
+  });
+
   it('o guardrail post usa os alérgenos da tabela recebida', async () => {
     const pack = createNutritionPack({ items: CUSTOM_ITEMS, table: CUSTOM_TABLE });
     const post = pack.guardrails?.find((guardrail) => guardrail.stage === 'post');

@@ -57,6 +57,29 @@ const CALORIE_TOLERANCE = 0.1;
 
 type NutritionTable = PackData['table'];
 
+/** Palavras que identificam um alimento: sem acento, sem plural simples, só com 4+ letras (descarta "com", "de"). */
+const words = (text: string): Set<string> =>
+  new Set(
+    normalize(text)
+      .split(/[^a-z0-9]+/)
+      .map((word) => word.replace(/s$/, ''))
+      .filter((word) => word.length >= 4),
+  );
+
+/**
+ * Nomes da tabela mais parecidos com `text` (mais palavras em comum; empate: nome mais curto). O modelo só acerta a
+ * chave exata se souber quais existem; a lista vai no prompt (pedido) e na mensagem de erro (ingrediente rejeitado).
+ */
+const suggestFoods = (table: NutritionTable, text: string, limit: number): string[] => {
+  const wanted = words(text);
+  return Object.keys(table)
+    .map((key) => ({ key, score: [...words(key)].filter((word) => wanted.has(word)).length }))
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score || a.key.length - b.key.length || a.key.localeCompare(b.key))
+    .slice(0, limit)
+    .map(({ key }) => key);
+};
+
 const createCaloriesValidator = (table: NutritionTable): Validator<NutritionOutput> => ({
   id: 'calories-match-table',
   validate(output) {
@@ -64,9 +87,12 @@ const createCaloriesValidator = (table: NutritionTable): Validator<NutritionOutp
     for (const { name, grams } of output.ingredients) {
       const fact = table[normalize(name)];
       if (!fact) {
+        const options = suggestFoods(table, name, 5);
+        const hint =
+          options.length > 0 ? `. Use exatamente um destes nomes: ${options.join('; ')}` : '';
         return {
           ok: false,
-          error: `Ingrediente "${name}" fora da tabela: não dá para conferir as calorias`,
+          error: `Ingrediente "${name}" fora da tabela: não dá para conferir as calorias${hint}`,
         };
       }
       expected += (grams * fact.kcalPer100g) / 100;
@@ -135,8 +161,14 @@ export function createNutritionPack(
     prompts: {
       system: 'Você é um assistente de nutrição que fornece receitas detalhadas em JSON.',
       user(input) {
+        const options = suggestFoods(data.table, input.request, 15);
+        const names =
+          options.length > 0
+            ? `
+Use nomes de ingredientes exatamente como na tabela nutricional. Alguns nomes válidos para este pedido: ${options.join('; ')}.`
+            : '';
         return `Por favor, forneça uma receita detalhada para o pedido: "${input.request}". Evite os seguintes alérgenos: ${input.allergens.join(', ')}. A saída deve ser no formato JSON conforme o schema definido.
-         e ter as características: título, lista de ingredientes com gramas, calorias totais e passos de preparo.`;
+         e ter as características: título, lista de ingredientes com gramas, calorias totais e passos de preparo.${names}`;
       },
     },
     outputSchema: createNutritionOutputSchema(),

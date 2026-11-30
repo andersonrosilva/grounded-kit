@@ -5,8 +5,8 @@ estruturada (Zod), guardrails e RAG. O domínio entra por um *domain pack*.
 
 > **Estado: implementação em andamento, trilha manual.** O núcleo, a qualidade, o retrieval (pgvector), o tracer, os
 > adaptadores Ollama e Gemini (geração e embeddings) e o pack de exemplo com o quickstart (`run.ts`) estão
-> implementados e testados. Falta executar ponta a ponta com Gemini e pgvector reais e a reindexação (passo 7).
-> Contexto completo em `docs/`.
+> implementados e testados. O quickstart (`pnpm quickstart`) já rodou ponta a ponta com Gemini e pgvector reais, e a
+> reindexação (`pnpm db:reindex`) também (passo 7). Contexto completo em `docs/`.
 
 ## Instalação (você roda; o `package.json` não traz versões de propósito)
 ```powershell
@@ -28,7 +28,7 @@ Depois: `pnpm typecheck`, `pnpm test`, `pnpm lint`, `pnpm build`.
 | 4 | Tracer mínimo | `src/ops/*` | feito |
 | 5 | Adaptadores Ollama e Gemini (geração e embeddings) | `src/providers/*` | feito |
 | 6 | Pack de exemplo, quickstart e teste de arquitetura | `examples/nutrition-pack/*`, `tests/architecture/*` | feito (execução real pendente de chave e Postgres) |
-| 7 | Integração com pgvector real e reindexação | `PGVECTOR_URL`, docker-compose do epic-003 | pendente |
+| 7 | Integração com pgvector real e reindexação | `PGVECTOR_URL`, docker-compose do epic-003; `rebuildIndex` (`examples/nutrition-pack/reindex.ts`) e `pnpm db:reindex`: descarta o índice e reindexa com o modelo e a dimensão atuais (regra 17) | feito |
 
 Depois da trilha manual: migração para LangChain/OpenRouter.
 

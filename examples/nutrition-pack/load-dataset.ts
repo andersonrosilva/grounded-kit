@@ -43,8 +43,15 @@
  *  - `loadKnowledgeFromDataset` fica sem dataset real por ora (não há fonte de receitas em português); ele serve
  *    quando houver uma, e por isso `RecipeColumnMap` continua sem preenchimento.
  */
+import { existsSync, statSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { z } from 'zod';
 import type { KnowledgeItem } from '../../src/retrieval';
 import type { NutritionFact } from './data';
+
+/** Teto padrão de itens carregados (embeddings custam uma chamada por lote). */
+const DEFAULT_MAX_ITEMS = 500;
 
 /** Nome da variável de ambiente com a pasta local do dataset (consta em `.env.example`; sem valor no repo). */
 export const DATASET_DIR_ENV = 'PACK_DATA_DIR';
@@ -99,28 +106,182 @@ export interface LoadResult<T> {
  * Recebe o `env` por parâmetro para ser testável sem tocar em `process.env`.
  */
 export function resolveDatasetDir(env: Record<string, string | undefined>): string | undefined {
-  throw new Error('not implemented');
+  const raw = env[DATASET_DIR_ENV]?.trim();
+  if (!raw) return undefined;
+  const dir = resolve(raw);
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) {
+    throw new Error(`${DATASET_DIR_ENV} aponta para uma pasta que não existe: ${dir}`);
+  }
+  return dir;
 }
 
-/** Lê um CSV e devolve cada linha como objeto cabeçalho -> valor. */
-export function readCsvRows(path: string): Promise<Record<string, string>[]> {
-  throw new Error('not implemented');
+/** Quebra o texto CSV em registros de campos (aspas, vírgula e quebra de linha dentro de campo, `""` escapado). */
+function parseCsv(text: string): string[][] {
+  const records: string[][] = [];
+  let record: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  const endField = () => {
+    record.push(field);
+    field = '';
+  };
+  const endRecord = () => {
+    endField();
+    records.push(record);
+    record = [];
+  };
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (inQuotes) {
+      if (char === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += char;
+      }
+    } else if (char === '"') {
+      inQuotes = true;
+    } else if (char === ',') {
+      endField();
+    } else if (char === '\n') {
+      endRecord();
+    } else if (char !== '\r') {
+      field += char;
+    }
+  }
+  if (field !== '' || record.length > 0) endRecord();
+  return records;
 }
+
+/** Lê um CSV e devolve cada linha como objeto cabeçalho -> valor (cabeçalhos e valores com trim). */
+export async function readCsvRows(path: string): Promise<Record<string, string>[]> {
+  const raw = await readFile(path, 'utf8');
+  const text = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw; // BOM do UTF-8
+  const [headerRecord, ...records] = parseCsv(text);
+  if (!headerRecord) return [];
+
+  const headers = headerRecord.map((header) => header.trim());
+  const rows: Record<string, string>[] = [];
+  for (const record of records) {
+    if (record.every((value) => value.trim() === '')) continue; // linha em branco
+    const row: Record<string, string> = {};
+    headers.forEach((header, index) => {
+      if (header !== '') row[header] = (record[index] ?? '').trim(); // coluna final vazia é ignorada
+    });
+    rows.push(row);
+  }
+  return rows;
+}
+
+/** Minúsculas, sem acento, espaços colapsados e sem espaços nas pontas (mesma regra do pack, dos dois lados). */
+function normalizeKey(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const requiredText = z.string().trim().min(1);
+/** Número simples (`128`, `2.5`); `NA`, `*`, vazio e `Tr` não passam. */
+const kcalValue = z
+  .string()
+  .trim()
+  .regex(/^\d+([.,]\d+)?$/)
+  .transform((value) => Number(value.replace(',', '.')));
 
 /** Receitas do dataset -> `KnowledgeItem[]` prontos para `indexKnowledge`. */
-export function loadKnowledgeFromDataset(
+export async function loadKnowledgeFromDataset(
   dir: string,
   columns: RecipeColumnMap,
-  options?: LoadOptions,
+  options: LoadOptions = {},
 ): Promise<LoadResult<KnowledgeItem[]>> {
-  throw new Error('not implemented');
+  const rows = await readCsvRows(join(dir, columns.file));
+  const maxItems = options.maxItems ?? DEFAULT_MAX_ITEMS;
+  const schema = z.object({
+    title: requiredText,
+    ingredients: requiredText,
+    instructions: requiredText,
+  });
+
+  const items: KnowledgeItem[] = [];
+  let skipped = 0;
+  rows.forEach((row, index) => {
+    const parsed = schema.safeParse({
+      title: row[columns.title],
+      ingredients: row[columns.ingredients],
+      instructions: row[columns.instructions],
+    });
+    if (!parsed.success) {
+      skipped++;
+      return;
+    }
+    if (items.length >= maxItems) return;
+
+    const { title, ingredients, instructions } = parsed.data;
+    const metadata: Record<string, unknown> = { title };
+    for (const column of columns.extra ?? []) {
+      const value = row[column];
+      if (value) metadata[column] = value;
+    }
+    // Sem coluna de id (ou célula vazia), a posição da linha no arquivo dá um id estável e único.
+    const id = (columns.id ? row[columns.id] : undefined) || `row-${index + 1}`;
+    items.push({
+      id,
+      text: `${title}. Ingredientes: ${ingredients}. Preparo: ${instructions}`,
+      metadata,
+    });
+  });
+  return { items, rowsRead: rows.length, skipped };
 }
 
 /** Alimentos do dataset -> tabela usada pelo validator de calorias e pelos guardrails de alérgenos. */
-export function loadNutritionTableFromDataset(
+export async function loadNutritionTableFromDataset(
   dir: string,
   columns: FoodColumnMap,
-  options?: LoadOptions,
+  options: LoadOptions = {},
 ): Promise<LoadResult<Readonly<Record<string, NutritionFact>>>> {
-  throw new Error('not implemented');
+  if (columns.unit === 'kcal-per-serving') {
+    throw new Error(
+      'unit "kcal-per-serving" não é suportada: o ColumnMap não traz o tamanho da porção para converter em kcal por 100 g',
+    );
+  }
+  const rows = await readCsvRows(join(dir, columns.file));
+  const maxItems = options.maxItems ?? DEFAULT_MAX_ITEMS;
+  const schema = z.object({ name: requiredText, energy: kcalValue });
+
+  const table: Record<string, NutritionFact> = {};
+  let skipped = 0;
+  for (const row of rows) {
+    const parsed = schema.safeParse({ name: row[columns.name], energy: row[columns.energy] });
+    if (!parsed.success) {
+      skipped++;
+      continue;
+    }
+    const key = normalizeKey(parsed.data.name);
+    if (key in table || Object.keys(table).length >= maxItems) continue;
+
+    const allergens = columns.allergens
+      ? [
+          ...new Set(
+            (row[columns.allergens] ?? '')
+              .split(columns.allergenSeparator ?? ';')
+              .map(normalizeKey)
+              .filter((allergen) => allergen !== ''),
+          ),
+        ]
+      : [];
+    table[key] = {
+      kcalPer100g: parsed.data.energy,
+      ...(allergens.length > 0 ? { allergens } : {}),
+    };
+  }
+  return { items: table, rowsRead: rows.length, skipped };
 }

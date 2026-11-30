@@ -154,6 +154,8 @@ flowchart LR
 
 - `usage` do resultado `ok` é o da **última** tentativa, e não a soma de todas.
 - O congelamento do pack é raso (`Object.freeze`), o que é opcional.
+- Testes de integração opt-in (pulados sem a variável): `PGVECTOR_URL` (pgvector e reindex) e `DATABASE_URL`
+  (leitura do pack). O vitest não lê o `.env`; rode com `node --env-file=.env node_modules/vitest/vitest.mjs run <arquivo>`.
 - Os testes do memory-store estão desabilitados (tudo roda em Postgres/pgvector), e há `todo` nos contratos de
   `tests/contract/*`.
 - O `pipeline.end` não é emitido quando o provider lança `ProviderError`.

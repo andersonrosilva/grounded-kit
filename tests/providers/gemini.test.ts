@@ -10,12 +10,17 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ProviderError } from '../../src/core/errors';
-import { createGeminiProvider } from '../../src/providers/gemini';
+import { createGeminiEmbeddings, createGeminiProvider } from '../../src/providers/gemini';
+import { runEmbeddingsContract } from '../contract/embeddings.contract';
 import { runProviderContract } from '../contract/provider.contract';
 import { createFakeFetch, jsonResponse, type FakeFetchHandler } from '../fakes/fake-fetch';
 
 runProviderContract('gemini', () =>
   createGeminiProvider({ apiKey: 'chave-de-teste', model: 'modelo-de-teste' }),
+);
+
+runEmbeddingsContract('gemini', () =>
+  createGeminiEmbeddings({ apiKey: 'chave-de-teste', model: 'modelo-de-teste', dimensions: 8 }),
 );
 
 const API_KEY = 'CHAVE-SECRETA-123';

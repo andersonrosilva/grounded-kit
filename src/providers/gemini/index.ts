@@ -1,5 +1,5 @@
 /**
- * [Passo 5 · Adaptador Gemini] `Provider` sobre a API do Gemini, via `fetch`.
+ * [Passo 5 · Adaptador Gemini] `Provider` (geração) e `Embeddings` sobre a API do Gemini, via `fetch`.
  * Cumpre: ADR-008, ADR-003, ADR-009. Regras da session: 5, 11, 13. CR-03, CR-04.
  *
  * A chave (`apiKey`) vem do chamador (de `GEMINI_API_KEY`); o adaptador nunca a loga nem a inclui em mensagens de erro.
@@ -14,6 +14,7 @@
 import { z } from 'zod';
 import { ProviderError } from '../../core/errors';
 import type { Provider } from '../../core/types';
+import type { Embeddings } from '../../retrieval/types';
 
 export interface GeminiProviderOptions {
   apiKey: string;
@@ -21,7 +22,18 @@ export interface GeminiProviderOptions {
   fetch?: typeof fetch;
 }
 
+export interface GeminiEmbeddingsOptions {
+  apiKey: string;
+  model: string;
+  /** Dimensão do vetor (enviada em `outputDimensionality`); o índice depende dela (regras 16 e 17). */
+  dimensions: number;
+  fetch?: typeof fetch;
+}
+
 const BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
+
+/** Limite de itens por chamada do endpoint em lote. */
+const EMBED_BATCH_SIZE = 100;
 
 /** Converte o schema Zod em JSON Schema; se não for representável, devolve undefined (o pipeline valida de qualquer jeito). */
 function toJsonSchema(schema: z.ZodType | undefined): Record<string, unknown> | undefined {
@@ -37,6 +49,52 @@ const tokenCount = (value: unknown): number => (typeof value === 'number' ? valu
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * POST JSON no Gemini e devolve o corpo já convertido. Toda falha de infraestrutura vira `ProviderError` (regra 11).
+ * A chave vai só no header e nunca aparece em mensagem de erro: sem `cause`, sem a mensagem original do `fetch`
+ * (pode conter a URL/chave) e sem o corpo da resposta (CR-04).
+ */
+async function postGemini(
+  providerId: string,
+  fetchFn: typeof fetch,
+  apiKey: string,
+  url: string,
+  body: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<Record<string, unknown>> {
+  const init: RequestInit = {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+    body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
+  };
+
+  let response: Response;
+  try {
+    response = await fetchFn(url, init);
+  } catch (error) {
+    // Cancelamento pedido pelo chamador não é falha do provider: segue como veio.
+    if (error instanceof Error && error.name === 'AbortError') throw error;
+    throw new ProviderError('Falha de rede ao chamar o Gemini', providerId);
+  }
+
+  if (!response.ok) {
+    throw new ProviderError(`Gemini respondeu com HTTP ${response.status}`, providerId);
+  }
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    throw new ProviderError('Resposta do Gemini não é JSON válido', providerId);
+  }
+
+  if (!isRecord(data)) {
+    throw new ProviderError('Resposta do Gemini com formato inesperado', providerId);
+  }
+  return data;
+}
 
 export function createGeminiProvider(options: GeminiProviderOptions): Provider {
   const id = `gemini:${options.model}`;
@@ -58,37 +116,16 @@ export function createGeminiProvider(options: GeminiProviderOptions): Provider {
         ...(Object.keys(generationConfig).length > 0 ? { generationConfig } : {}),
       };
 
-      const init: RequestInit = {
-        method: 'POST',
-        // A chave vai só no header: nunca na URL (CR-04).
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': options.apiKey },
-        body: JSON.stringify(body),
-        ...(req.signal ? { signal: req.signal } : {}),
-      };
+      const data = await postGemini(
+        id,
+        fetchFn,
+        options.apiKey,
+        `${BASE_URL}/${options.model}:generateContent`,
+        body,
+        req.signal,
+      );
 
-      let response: Response;
-      try {
-        response = await fetchFn(`${BASE_URL}/${options.model}:generateContent`, init);
-      } catch (error) {
-        // Cancelamento pedido pelo chamador não é falha do provider: segue como veio.
-        if (error instanceof Error && error.name === 'AbortError') throw error;
-        // Sem `cause` e sem a mensagem original: o erro do fetch pode conter a URL/chave (CR-04).
-        throw new ProviderError('Falha de rede ao chamar o Gemini', id);
-      }
-
-      // Só o status entra na mensagem: o corpo pode citar a chave.
-      if (!response.ok) {
-        throw new ProviderError(`Gemini respondeu com HTTP ${response.status}`, id);
-      }
-
-      let data: unknown;
-      try {
-        data = await response.json();
-      } catch {
-        throw new ProviderError('Resposta do Gemini não é JSON válido', id);
-      }
-
-      if (!isRecord(data) || !Array.isArray(data.candidates) || data.candidates.length === 0) {
+      if (!Array.isArray(data.candidates) || data.candidates.length === 0) {
         throw new ProviderError('Resposta do Gemini sem candidatos (possível bloqueio do provedor)', id);
       }
 
@@ -107,6 +144,57 @@ export function createGeminiProvider(options: GeminiProviderOptions): Provider {
           outputTokens: tokenCount(usage.candidatesTokenCount),
         },
       };
+    },
+  };
+}
+
+export function createGeminiEmbeddings(options: GeminiEmbeddingsOptions): Embeddings {
+  const id = `gemini:${options.model}`;
+  const fetchFn = options.fetch ?? fetch;
+  const url = `${BASE_URL}/${options.model}:batchEmbedContents`;
+
+  /** Um lote (até EMBED_BATCH_SIZE textos): devolve um vetor por texto, na ordem, já conferidos. */
+  async function embedBatch(texts: string[]): Promise<number[][]> {
+    const data = await postGemini(id, fetchFn, options.apiKey, url, {
+      requests: texts.map((text) => ({
+        model: `models/${options.model}`,
+        content: { parts: [{ text }] },
+        outputDimensionality: options.dimensions,
+      })),
+    });
+
+    const embeddings = data.embeddings;
+    if (!Array.isArray(embeddings) || embeddings.length !== texts.length) {
+      throw new ProviderError(
+        `Gemini devolveu quantidade de vetores diferente da de textos (${texts.length})`,
+        id,
+      );
+    }
+
+    return embeddings.map((item: unknown) => {
+      const values = isRecord(item) ? item.values : undefined;
+      if (!Array.isArray(values)) {
+        throw new ProviderError('Resposta do Gemini sem o campo "values" em um vetor', id);
+      }
+      if (values.length !== options.dimensions) {
+        throw new ProviderError(
+          `Dimensão do vetor diferente da configurada (esperado ${options.dimensions})`,
+          id,
+        );
+      }
+      return values as number[];
+    });
+  }
+
+  return {
+    id,
+    dimensions: options.dimensions,
+    async embed(texts) {
+      const vectors: number[][] = [];
+      for (let start = 0; start < texts.length; start += EMBED_BATCH_SIZE) {
+        vectors.push(...(await embedBatch(texts.slice(start, start + EMBED_BATCH_SIZE))));
+      }
+      return vectors;
     },
   };
 }

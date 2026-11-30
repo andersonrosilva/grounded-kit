@@ -19,7 +19,8 @@
     "db:ping": "node --env-file=.env --import tsx examples/nutrition-pack/db/ping.ts",
     "db:generate": "drizzle-kit generate --config examples/nutrition-pack/db/drizzle.config.ts",
     "db:migrate": "node --env-file=.env --import tsx examples/nutrition-pack/db/migrate.ts",
-    "db:seed": "node --env-file=.env --import tsx examples/nutrition-pack/db/seed.ts"
+    "db:seed": "node --env-file=.env --import tsx examples/nutrition-pack/db/seed.ts",
+    "quickstart": "node --env-file=.env --import tsx examples/nutrition-pack/start.ts"
   },
   "exports": {
     "./core": {

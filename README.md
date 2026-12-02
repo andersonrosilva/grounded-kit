@@ -129,6 +129,11 @@ flowchart TB
   junta a TACO (`loadNutritionTableFromDataset`) à tabela da fonte base, e a base **prevalece** nas chaves em comum
   (mantém calorias e alérgenos). Alimento só da TACO entra sem alérgenos; por isso o guardrail `post` não o pega
   (limitação conhecida). A TACO é dado de terceiros e só é lida localmente (CR-04, `docs/DATA_SOURCES.md`).
+- **Base de receitas maior, em arquivo (`recipe-generator.ts`, `recipes-file.ts`).** `pnpm recipes:generate` escreve
+  300 receitas sintéticas em `data/receitas/receitas.jsonl` (git-ignored), de forma determinística (mesma semente, mesmo
+  arquivo). As calorias são a soma gramas × kcal/100 g pela tabela, a conta do validator. Com `PACK_RECIPES_FILE`, o
+  pack as **acrescenta** às da base como conhecimento do RAG (a tabela e os alérgenos não mudam); depois é preciso
+  `pnpm db:reindex`. Os modelos de prato são repetitivos: servem para o RAG ser seletivo, não para culinária real.
 - **O modelo precisa saber os nomes válidos (`pack.ts`).** O validator de calorias compara o ingrediente por chave
   exata. Por isso o prompt lista até 15 nomes da tabela parecidos com o pedido, e o erro de ingrediente fora da tabela
   sugere até 5 (`suggestFoods`, por palavras em comum). Sem isso, o modelo repetia um nome inexistente nas 3 tentativas.

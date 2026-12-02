@@ -38,6 +38,17 @@
 | Uso | Testes, quickstart e playground |
 | Observação | Valores inventados para estudo; não representam composição nutricional real. As receitas, os alimentos e o mapa ingrediente → alérgeno são escritos em **português**, para casar com a TACO (fonte 2). |
 
+### 1b. Receitas geradas por código (base maior para o RAG)
+
+| Campo | Valor |
+|---|---|
+| Origem | Geradas por `examples/nutrition-pack/recipe-generator.ts` (`pnpm recipes:generate`), a partir de modelos de prato e de listas de alimentos escritas neste repositório |
+| Autor | Autor do repositório (código); sem modelo de IA nem dataset de terceiros na geração |
+| Licença | Mesma do repositório (a definir) |
+| Distribuído no repo? | Não: o arquivo fica em `data/receitas/` (git-ignored); o gerador é determinístico (mesma semente, mesmo arquivo) |
+| Uso | Conhecimento do RAG (`PACK_RECIPES_FILE`); não altera a tabela nutricional nem os alérgenos |
+| Observação | As calorias são a soma gramas × kcal/100 g pela tabela (TACO + base sintética), a mesma conta do validator, então cada receita passa nele por construção. Receitas são montadas por modelos de prato: o texto é repetitivo e não representa culinária real. Só usam alimentos sem alérgeno do vocabulário, ou as chaves da base sintética que têm alérgeno mapeado |
+
 ### 2. TACO — Tabela Brasileira de Composição de Alimentos (via Kaggle)
 
 | Campo | Valor |

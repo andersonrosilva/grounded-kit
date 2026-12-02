@@ -20,6 +20,7 @@ import {
   type NutritionOutput,
   createNutritionPack,
 } from '../nutrition-pack/pack';
+import { throttleEmbeddings } from '../nutrition-pack/throttled-embeddings';
 import { loadPackData } from '../nutrition-pack/pack-source';
 import type { PackData } from '../nutrition-pack/data';
 
@@ -272,7 +273,7 @@ export async function runIndex(env: Env) {
   );
   await d.store.ensureSchema();
   const out = await indexKnowledge(pack, {
-    embeddings: traceEmbeddings(d.embeddings, rec),
+    embeddings: traceEmbeddings(throttleEmbeddings(d.embeddings), rec),
     store: traceStore(d.store, rec),
   });
   return { events: rec.events, indexed: out.indexed };

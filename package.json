@@ -21,6 +21,7 @@
     "db:migrate": "node --env-file=.env --import tsx examples/nutrition-pack/db/migrate.ts",
     "db:seed": "node --env-file=.env --import tsx examples/nutrition-pack/db/seed.ts",
     "db:reindex": "node --env-file=.env --import tsx examples/nutrition-pack/reindex-start.ts",
+    "recipes:generate": "node --env-file=.env --import tsx examples/nutrition-pack/generate-recipes-start.ts",
     "quickstart": "node --env-file=.env --import tsx examples/nutrition-pack/start.ts"
   },
   "exports": {

@@ -17,6 +17,7 @@ import { indexKnowledge, type Embeddings } from '../../src/retrieval';
 import { createPgVectorStore, type PgClientLike } from '../../src/retrieval/pgvector';
 import { readConfig } from './run';
 import { loadPack } from './pack-source';
+import { throttleEmbeddings } from './throttled-embeddings';
 
 /** Mesmo padrão e mesma regra de nome do adaptador pgvector. */
 const DEFAULT_TABLE = 'knowledge_vectors';
@@ -70,11 +71,15 @@ export async function main(
   log: (line: string) => void = console.log,
 ): Promise<void> {
   const config = readConfig(env);
-  const embeddings = createGeminiEmbeddings({
-    apiKey: config.geminiApiKey,
-    model: config.embedModel,
-    dimensions: config.embedDimensions,
-  });
+  // Lotes pequenos com pausa e nova tentativa em 429: indexar centenas de receitas estoura a cota por minuto do Gemini.
+  const embeddings = throttleEmbeddings(
+    createGeminiEmbeddings({
+      apiKey: config.geminiApiKey,
+      model: config.embedModel,
+      dimensions: config.embedDimensions,
+    }),
+    { onProgress: (done, total) => log(`  embeddings: ${done}/${total}`) },
+  );
   const pool = new Pool({ connectionString: config.databaseUrl });
 
   try {

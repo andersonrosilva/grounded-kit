@@ -13,6 +13,7 @@ import {
   resolveDatasetDir,
   TACO_FOOD_COLUMNS,
 } from './load-dataset';
+import { loadRecipesFromFile, PACK_RECIPES_FILE_ENV } from './recipes-file';
 import { createNutritionPack, type NutritionInput, type NutritionOutput } from './pack';
 
 export const PACK_SOURCE_ENV = 'PACK_SOURCE';
@@ -50,7 +51,25 @@ async function loadBaseData(env: Record<string, string | undefined>): Promise<Pa
 
 /** Dados já mesclados (base + TACO). Separado de `loadPack` para o playground poder mostrar o dado cru. */
 export async function loadPackData(env: Record<string, string | undefined>): Promise<PackData> {
-  return withTacoTable(await loadBaseData(env), env);
+  return withRecipesFile(await withTacoTable(await loadBaseData(env), env), env);
+}
+
+/**
+ * Com `PACK_RECIPES_FILE`, as receitas do arquivo (JSONL, `pnpm recipes:generate`) são ACRESCENTADAS às da fonte base.
+ * São só conhecimento para o RAG: a tabela nutricional e os alérgenos não mudam. Lembre de reindexar (`pnpm db:reindex`).
+ */
+async function withRecipesFile(
+  base: PackData,
+  env: Record<string, string | undefined>,
+): Promise<PackData> {
+  const path = env[PACK_RECIPES_FILE_ENV]?.trim();
+  if (!path) return base;
+  const extra = await loadRecipesFromFile(path);
+  const known = new Set(base.items.map((item) => item.id));
+  return {
+    items: [...base.items, ...extra.filter((item) => !known.has(item.id))],
+    table: base.table,
+  };
 }
 
 export async function loadPack(

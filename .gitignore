@@ -205,3 +205,6 @@ docs/technical-context/adr/ADR-010-toolchain-e-testes-mvp.md
 docs/technical-context/briefing/adrs-summary.md
 docs/technical-context/briefing/critical-rules.md
 docs/technical-context/briefing/tech-stack.md
+
+# Rastreio local dos testes (ferramenta de estudo, não versionada)
+/tests/_trace/

@@ -61,47 +61,32 @@ Uma consulta percorre sempre as mesmas etapas, e o resultado é um de três: `ok
 O **motor** decide a ordem das etapas. O **pack** fornece o conteúdo de cada etapa. A **tabela vetorial**
 (`knowledge_vectors`) só é consultada na etapa Retrieve; ela é um índice derivado, preenchido na ingestão e
 reconstruível a qualquer hora (`pnpm db:reindex`). Os dados do pack vêm de `data.ts` ou do Postgres, conforme
-`PACK_SOURCE`.
+`PACK_SOURCE`. Em roxo, o que vem do pack; em verde, a tabela vetorial; em cinza, motor e serviços externos.
 
 ```mermaid
-flowchart LR
-  subgraph FONTE["Fonte dos dados (PACK_SOURCE)"]
-    F1["data.ts<br/>(padrão: file)"]
-    F2[("Postgres<br/>recipes, foods, ...<br/>(db)")]
+flowchart TB
+  subgraph M1["1 · Montar o pack, ao iniciar"]
+    direction LR
+    A["data.ts ou Postgres<br/>(PACK_SOURCE)"] --> B["loadPack<br/>(+ TACO se PACK_DATA_DIR)"] --> C["Pack pronto"]
   end
 
-  F1 --> PACK
-  F2 -->|loadPackDataFromDb| PACK
-
-  subgraph PACK["Pack de nutrição (domínio)"]
-    P1["knowledge + toQuery"]
-    P2["guardrail pre"]
-    P3["prompts system e user"]
-    P4["outputSchema"]
-    P5["validator de calorias"]
-    P6["guardrail post"]
+  subgraph M2["2 · Indexar, fora da consulta"]
+    direction LR
+    D["Itens do pack<br/>(knowledge.items)"] --> E["Embeddings"] --> V[("knowledge_vectors<br/>índice derivado")]
   end
 
-  P1 -.->|ingestão: itens → embeddings| VEC[("knowledge_vectors<br/>índice derivado")]
-
-  subgraph MOTOR["Motor (pipeline)"]
-    S0["input do usuário"] --> S1["1 PRE guardrails"]
-    S1 --> S2["2 RETRIEVE"]
-    S2 --> S3["3 montar prompt"]
-    S3 --> S4["4 gerar (Gemini)"]
-    S4 --> S5["5 validar e retry"]
-    S5 --> S6["6 POST guardrails"]
-    S6 --> OUT["ok | blocked | invalid"]
+  subgraph M3["3 · A cada consulta"]
+    direction LR
+    P1["PRE<br/>guardrails"] --> P2["RETRIEVE<br/>knowledge"] --> P3["Prompt<br/>prompts"] --> P4["Gerar<br/>provider"] --> P5["Validar<br/>schema + validators"] --> P6["POST<br/>guardrails"]
   end
 
-  P2 -.-> S1
-  P1 -.-> S2
-  P3 -.-> S3
-  P4 -.-> S4
-  P4 -.-> S5
-  P5 -.-> S5
-  P6 -.-> S6
-  S2 <-->|vetor do pedido ↔ top K| VEC
+  C --> D
+  V -->|"top K por cosseno"| P2
+
+  classDef pack fill:#EEEDFE,stroke:#534AB7,color:#26215C
+  classDef table fill:#E1F5EE,stroke:#0F6E56,color:#04342C
+  class C,D,P1,P2,P3,P5,P6 pack
+  class V table
 ```
 
 ### Decisões de design (o porquê)

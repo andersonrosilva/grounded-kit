@@ -42,6 +42,25 @@ clique), a aba Kit real avisa que a API está indisponível e o resto funciona n
 
 Os trechos TypeScript do passo a passo (`content.js`) são código real, checados com `tsc` contra os tipos de `src/`.
 
+## Onde a TACO entra
+
+A TACO (Tabela Brasileira de Composição de Alimentos) **não faz parte do motor**. Nada em `src/` a conhece (CR-01): ela é
+um dado do **pack de nutrição** (`examples/nutrition-pack/`), lido só no **momento 1 (montar o pack)**.
+
+| Pergunta                           | Resposta                                                                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Qual arquivo e coluna?             | `data/taco/taco-db-nutrientes.csv`, colunas `Nome` e `Energia (kcal)` (os outros CSVs da pasta não são lidos) |
+| Como liga?                         | `PACK_DATA_DIR` no `.env` aponta para `data/taco`; sem a variável, a TACO não entra                           |
+| Onde aparece no playground?        | Aba Kit real, etapa **Fonte dos dados**: `foods` sobe de 18 para ~604 e `tacoMerged` fica `true`              |
+| O que a TACO alimenta?             | A **tabela nutricional** do pack: kcal por 100 g de ~590 alimentos                                            |
+| Quem usa essa tabela?              | O **validator de calorias** (etapa Validar) e a lista de **nomes válidos** que vai no prompt (etapa Gerar)    |
+| O que a TACO **não** alimenta?     | O RAG: a busca de vizinhos (RETRIEVE) e o índice `knowledge_vectors` só têm as 6 receitas sintéticas          |
+| E os alérgenos?                    | A TACO não tem. Só os 6 alimentos sintéticos de `data.ts` têm alérgeno; o guardrail `post` não vê os demais   |
+| Quem prevalece num alimento comum? | A base sintética (mantém os alérgenos); a TACO só acrescenta os que faltam                                    |
+
+Resumo: a TACO é **dicionário de calorias e de nomes**, usado para conferir a resposta do modelo. Ela não ensina o
+modelo (isso é o RAG) e não decide o que é bloqueado (isso são os guardrails).
+
 ## Arquivos
 
 | Arquivo                    | Papel                                                    |

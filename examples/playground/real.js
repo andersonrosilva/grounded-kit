@@ -304,6 +304,7 @@
       if (ev.target.closest('#real-run')) {
         runMoment(3, '/api/query', {
           request: $('#real-request').value,
+          rag: $('#real-rag').checked,
           allergens: $('#real-allergens')
             .value.split(',')
             .map((s) => s.trim())

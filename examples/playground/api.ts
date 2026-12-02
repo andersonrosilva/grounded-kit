@@ -278,7 +278,10 @@ export async function runIndex(env: Env) {
   return { events: rec.events, indexed: out.indexed };
 }
 
-export async function runQuery(env: Env, body: { request?: string; allergens?: string[] }) {
+export async function runQuery(
+  env: Env,
+  body: { request?: string; allergens?: string[]; rag?: boolean },
+) {
   const rec = new Recorder();
   const d = getDeps(env);
   const { pack } = mounted ?? (await mount(env, rec));
@@ -288,10 +291,13 @@ export async function runQuery(env: Env, body: { request?: string; allergens?: s
   };
   if (!input.request) throw new Error('Informe um pedido.');
   rec.add('PIPE', 'in', 'pipeline.run(pack, input)', input);
+  // `rag: false` tira embeddings e store: o pipeline pula o RETRIEVE e o prompt vai sem exemplos (regra 10).
+  const rag = body.rag !== false;
   const pipeline = createPipeline({
     provider: traceProvider(d.provider, rec),
-    embeddings: traceEmbeddings(d.embeddings, rec),
-    store: traceStore(d.store, rec),
+    ...(rag
+      ? { embeddings: traceEmbeddings(d.embeddings, rec), store: traceStore(d.store, rec) }
+      : {}),
     tracer: traceTracer(rec),
   });
   const result = await pipeline.run(tracePack(pack, rec), input);

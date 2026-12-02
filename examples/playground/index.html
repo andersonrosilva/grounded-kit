@@ -317,6 +317,7 @@
             <input type="text" id="real-request" value="quero um prato leve com frango e legumes" /></label>
           <label class="field"><span>Alérgenos declarados, separados por vírgula</span>
             <input type="text" id="real-allergens" value="amendoim" /></label>
+          <label class="check"><input type="checkbox" id="real-rag" checked /> RAG ligado (embeddings + índice; desligado, o RETRIEVE é pulado e o prompt vai sem exemplos)</label>
           <div class="presets">
             <button class="btn ghost" type="button" data-preset="quero um prato leve com frango e legumes|amendoim">Exemplo ok</button>
             <button class="btn ghost" type="button" data-preset="receita doce com pasta de amendoim|amendoim">Exemplo bloqueado (pre)</button>

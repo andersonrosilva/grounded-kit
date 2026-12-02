@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "tsup",
-    "playground": "node examples/playground/serve.mjs",
+    "playground": "node --env-file=.env --import tsx examples/playground/serve.mjs",
     "db:up": "docker compose --env-file .env -f examples/nutrition-pack/db/docker-compose.yml up -d --wait",
     "db:down": "docker compose --env-file .env -f examples/nutrition-pack/db/docker-compose.yml down",
     "db:ping": "node --env-file=.env --import tsx examples/nutrition-pack/db/ping.ts",

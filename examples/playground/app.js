@@ -123,7 +123,7 @@
   });
 
   // ------------------------------------------------------------------ roteamento por hash
-  const TABS = ['visao', 'passos', 'playground', 'api'];
+  const TABS = ['visao', 'passos', 'playground', 'real', 'api'];
   const inited = {};
   let currentTab = null;
 
@@ -143,6 +143,7 @@
         visao: initOverview,
         passos: initSteps,
         playground: initPlayground,
+        real: window.RealTab.init,
         api: initApi,
       };
       init[tab]();

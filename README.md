@@ -119,7 +119,7 @@ flowchart TB
 - **Quickstart em etapas testáveis (`run.ts`).** `readConfig` (ambiente, só nomes nos erros), `buildDeps` (provider,
   embeddings e store pgvector, sem abrir conexão), `ingest` (`ensureSchema` antes de indexar), `consult` (pipeline
   para um input) e `formatResult`/`main`. `env` e `log` são parâmetros; o pool é fechado num `finally`. Os inputs são
-  fixos (um `ok` e um `blocked`); o playground ainda roda em modo mock e não está ligado ao kit real.
+  fixos (um `ok` e um `blocked`); o playground tem uma aba "Kit real" que roda o pipeline de verdade e mostra o dado cru de cada etapa (`pnpm playground`).
 - **Pack de nutrição: a política mora no pack (CR-02).** Alérgenos são restrição, verificada por guardrails `pre`
   (pedido) e `post` (receita, pelo mapa de alérgenos da tabela). O validator confere as calorias declaradas contra a
   tabela, com tolerância de 10%; ingrediente fora da tabela reprova. Texto e alérgenos são normalizados (minúsculas,

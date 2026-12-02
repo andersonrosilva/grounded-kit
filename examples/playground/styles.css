@@ -1207,3 +1207,32 @@ details.raw > summary:hover {
     transition: none !important;
   }
 }
+
+/* ---------------------------------------------------------------- aba "Kit real" */
+.rmoment { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; margin: 12px 0; box-shadow: var(--shadow); }
+.rmoment > header { display: flex; align-items: center; gap: 12px; }
+.rmoment > header .btn { margin-left: auto; }
+.rmoment h3 { margin: 0; font-size: 1rem; }
+.rmoment p { margin: 0; }
+.rn { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-contrast); font-weight: 700; }
+.rsel { display: inline-block; margin-top: 8px; font-size: 0.85rem; color: var(--muted); }
+.rnodes { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-top: 12px; }
+.rarrow { align-self: center; color: var(--muted); }
+.rnode { text-align: left; font: inherit; color: var(--text); background: var(--accent-soft); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; cursor: pointer; min-width: 150px; }
+.rnode strong { display: block; font-size: 0.9rem; }
+.rnode.idle { background: var(--code-bg); }
+.rnode.sel { outline: 2px solid var(--accent); }
+.rcount { font-size: 0.78rem; color: var(--muted); }
+.rquery { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; margin: 16px 0; }
+.rquery h3 { margin-top: 0; }
+.rdetail { margin: 16px 0 40px; }
+.revent { border: 1px solid var(--border); border-radius: 8px; margin: 6px 0; background: var(--surface); }
+.revent summary { cursor: pointer; padding: 8px 10px; }
+.revent.in { border-left: 4px solid var(--accent); }
+.revent.out { border-left: 4px solid var(--ok); }
+.revent.info { border-left: 4px solid var(--border); }
+.rbadge { font-size: 0.72rem; font-weight: 600; border-radius: 999px; padding: 1px 8px; }
+.rbadge.in { background: var(--accent-soft); color: var(--accent); }
+.rbadge.out { background: var(--ok-soft); color: var(--ok); }
+.rbadge.info { background: var(--code-bg); color: var(--muted); }
+.rpre { margin: 0; padding: 10px; background: var(--code-bg); color: var(--code-text); font: 0.8rem/1.45 var(--mono); overflow: auto; max-height: 360px; white-space: pre-wrap; word-break: break-word; }

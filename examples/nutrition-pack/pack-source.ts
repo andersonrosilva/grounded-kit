@@ -48,8 +48,13 @@ async function loadBaseData(env: Record<string, string | undefined>): Promise<Pa
   }
 }
 
+/** Dados já mesclados (base + TACO). Separado de `loadPack` para o playground poder mostrar o dado cru. */
+export async function loadPackData(env: Record<string, string | undefined>): Promise<PackData> {
+  return withTacoTable(await loadBaseData(env), env);
+}
+
 export async function loadPack(
   env: Record<string, string | undefined>,
 ): Promise<DomainPack<NutritionInput, NutritionOutput>> {
-  return createNutritionPack(await withTacoTable(await loadBaseData(env), env));
+  return createNutritionPack(await loadPackData(env));
 }

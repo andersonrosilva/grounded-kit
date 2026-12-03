@@ -5,6 +5,7 @@
  * Idempotente (regra 10): rodar N vezes dá o mesmo estado. Alimentos e receitas são atualizados por chave/id; os
  * ingredientes de cada receita são substituídos por inteiro. Tudo numa transação: ou entra tudo, ou nada.
  * Com `--taco` (`pnpm db:seed -- --taco`), depois do sintético, adiciona os alimentos da TACO (`seedTaco`).
+ * Com `--recipes` (`pnpm db:seed -- --taco --recipes`), grava as receitas do JSONL de `PACK_RECIPES_FILE` (`seedRecipes`).
  * Não imprime a connection string (CR-04).
  */
 import { count, inArray, sql } from 'drizzle-orm';
@@ -14,6 +15,7 @@ import {
   resolveDatasetDir,
   TACO_FOOD_COLUMNS,
 } from '../load-dataset';
+import { PACK_RECIPES_FILE_ENV, readRecipeLines } from '../recipes-file';
 import { createDb, type Db } from './client';
 import { allergens, foodAllergens, foods, recipeIngredients, recipes } from './schema';
 import { SEED_ALLERGENS, SEED_FOODS, SEED_RECIPES } from './seed-data';
@@ -166,6 +168,88 @@ export async function seedTaco(
   };
 }
 
+export interface RecipesSummary {
+  /** Receitas gravadas (inseridas ou atualizadas) a partir do arquivo. */
+  written: number;
+  /** Ingredientes gravados dessas receitas. */
+  ingredients: number;
+}
+
+/**
+ * Grava no banco as receitas do JSONL (`pnpm recipes:generate`), em `recipes` e `recipe_ingredients`, para o banco ser a
+ * fonte única (`PACK_SOURCE=db` sem precisar do arquivo). Cada ingrediente precisa trazer `key` e existir em `foods`
+ * (rode `--taco` antes); senão falha ANTES de gravar, citando só a receita e a chave. Idempotente: atualiza por id e
+ * regrava os ingredientes das receitas do arquivo. Em lotes, numa transação. Depois, rode `pnpm db:reindex`.
+ */
+export async function seedRecipes(db: Db, path: string): Promise<RecipesSummary> {
+  const lines = await readRecipeLines(path);
+  if (lines.length === 0) return { written: 0, ingredients: 0 };
+
+  const known = new Set((await db.select({ key: foods.key }).from(foods)).map((f) => f.key));
+  for (const recipe of lines) {
+    for (const { key } of recipe.ingredients) {
+      if (!key) {
+        throw new Error(
+          `Receita "${recipe.id}": ingrediente sem "key"; gere o arquivo de novo com pnpm recipes:generate.`,
+        );
+      }
+      if (!known.has(key)) {
+        throw new Error(
+          `Receita "${recipe.id}" usa o alimento "${key}", que não existe em foods (rode o seed com --taco antes).`,
+        );
+      }
+    }
+  }
+
+  const ingredientRows = lines.flatMap((r) =>
+    r.ingredients.map((ing, index) => ({
+      recipeId: r.id,
+      position: index + 1,
+      foodKey: ing.key ?? '',
+      grams: ing.grams,
+    })),
+  );
+  const batch = <T>(rows: T[], size: number): T[][] =>
+    Array.from({ length: Math.ceil(rows.length / size) }, (_, i) =>
+      rows.slice(i * size, (i + 1) * size),
+    );
+
+  await db.transaction(async (tx) => {
+    for (const part of batch(lines, 100)) {
+      await tx
+        .insert(recipes)
+        .values(
+          part.map((r) => ({
+            id: r.id,
+            title: r.title,
+            instructions: r.steps.join(' '),
+            servings: r.servings,
+          })),
+        )
+        .onConflictDoUpdate({
+          target: recipes.id,
+          set: {
+            title: sql`excluded.title`,
+            instructions: sql`excluded.instructions`,
+            servings: sql`excluded.servings`,
+            updatedAt: sql`now()`,
+          },
+        });
+    }
+    for (const part of batch(
+      lines.map((r) => r.id),
+      500,
+    )) {
+      await tx.delete(recipeIngredients).where(inArray(recipeIngredients.recipeId, part));
+    }
+    for (const part of batch(ingredientRows, 500)) {
+      await tx.insert(recipeIngredients).values(part);
+    }
+  });
+
+  return { written: lines.length, ingredients: ingredientRows.length };
+}
+
 async function main(argv: readonly string[]): Promise<void> {
   const { db, close } = createDb(process.env);
   try {
@@ -177,6 +261,15 @@ async function main(argv: readonly string[]): Promise<void> {
       const taco = await seedTaco(db, process.env);
       console.log(
         `TACO — linhas lidas: ${taco.rowsRead}, descartadas: ${taco.skipped}, novos alimentos: ${taco.inserted}, já existentes (mantidos): ${taco.kept}.`,
+      );
+    }
+    if (argv.includes('--recipes')) {
+      const path = process.env[PACK_RECIPES_FILE_ENV]?.trim();
+      if (!path)
+        throw new Error(`--recipes exige ${PACK_RECIPES_FILE_ENV} apontando para o JSONL.`);
+      const result = await seedRecipes(db, path);
+      console.log(
+        `Receitas do arquivo — gravadas: ${result.written}, ingredientes: ${result.ingredients}. Rode pnpm db:reindex.`,
       );
     }
   } finally {

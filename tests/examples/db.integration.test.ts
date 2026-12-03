@@ -15,10 +15,13 @@ describe.skipIf(!process.env.DATABASE_URL)('loadPackDataFromDb (Postgres real, s
     await connection?.close();
   });
 
-  it('devolve itens e tabela equivalentes aos de data.ts (com o seed sintético)', async () => {
+  it('devolve itens e tabela equivalentes aos de data.ts (com o seed sintético; receitas extras do arquivo são ignoradas)', async () => {
     if (!connection) throw new Error('sem conexão');
 
-    const data = await loadPackDataFromDb(connection.db);
+    const all = await loadPackDataFromDb(connection.db);
+    // O banco pode ter mais receitas (`pnpm db:seed -- --recipes`): compara só as de data.ts.
+    const baseIds = new Set(getKnowledgeItems().map((item) => item.id));
+    const data = { ...all, items: all.items.filter((item) => baseIds.has(item.id)) };
 
     const expected = [...getKnowledgeItems()].sort((a, b) => a.id.localeCompare(b.id));
     const ingredientsOf = (text: string) => text.split('Ingredientes: ')[1]?.split('. Preparo:')[0];

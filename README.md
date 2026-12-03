@@ -184,6 +184,9 @@ Resumo: o motor garante a ordem das etapas e as tentativas; o pack decide **o qu
   arquivo). As calorias são a soma gramas × kcal/100 g pela tabela, a conta do validator. Com `PACK_RECIPES_FILE`, o
   pack as **acrescenta** às da base como conhecimento do RAG (a tabela e os alérgenos não mudam); depois é preciso
   `pnpm db:reindex`. Os modelos de prato são repetitivos: servem para o RAG ser seletivo, não para culinária real.
+  Para o **banco ser a fonte única**, `pnpm db:seed -- --taco --recipes` grava essas receitas em `recipes` e
+  `recipe_ingredients` (exige os alimentos em `foods`, daí o `--taco`; idempotente). Com `PACK_SOURCE=db` o arquivo
+  deixa de ser necessário; no texto das receitas vindas do banco o ingrediente aparece pela chave da tabela.
 - **O modelo precisa saber os nomes válidos (`pack.ts`).** O validator de calorias compara o ingrediente por chave
   exata. Por isso o prompt lista até 15 nomes da tabela parecidos com o pedido, e o erro de ingrediente fora da tabela
   sugere até 5 (`suggestFoods`, por palavras em comum). Sem isso, o modelo repetia um nome inexistente nas 3 tentativas.

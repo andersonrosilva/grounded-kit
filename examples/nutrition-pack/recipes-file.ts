@@ -14,7 +14,16 @@ const RecipeLine = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
   servings: z.number().int().positive(),
-  ingredients: z.array(z.object({ name: z.string().min(1), grams: z.number().positive() })).min(1),
+  ingredients: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        // Chave do alimento na tabela nutricional; o gerador a grava, e o seed no banco a exige (FK em `foods`).
+        key: z.string().min(1).optional(),
+        grams: z.number().positive(),
+      }),
+    )
+    .min(1),
   steps: z.array(z.string().min(1)).min(1),
   calories: z.number().nonnegative(),
 });
@@ -33,9 +42,10 @@ export function recipeToKnowledgeItem(recipe: RecipeLine): KnowledgeItem {
   };
 }
 
-export async function loadRecipesFromFile(path: string): Promise<KnowledgeItem[]> {
+/** Lê e valida o arquivo: linhas em branco são ignoradas; erro cita só o número da linha. */
+export async function readRecipeLines(path: string): Promise<RecipeLine[]> {
   const raw = await readFile(path, 'utf8');
-  const items: KnowledgeItem[] = [];
+  const recipes: RecipeLine[] = [];
   const ids = new Set<string>();
   raw.split(/\r?\n/).forEach((line, index) => {
     if (!line.trim()) return;
@@ -53,7 +63,11 @@ export async function loadRecipesFromFile(path: string): Promise<KnowledgeItem[]
       throw new Error(`Receitas: id duplicado na linha ${index + 1}.`);
     }
     ids.add(result.data.id);
-    items.push(recipeToKnowledgeItem(result.data));
+    recipes.push(result.data);
   });
-  return items;
+  return recipes;
+}
+
+export async function loadRecipesFromFile(path: string): Promise<KnowledgeItem[]> {
+  return (await readRecipeLines(path)).map(recipeToKnowledgeItem);
 }

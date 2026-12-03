@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { getKnowledgeItems, type NutritionFact } from '../../examples/nutrition-pack/data';
 import { loadPack, loadPackData } from '../../examples/nutrition-pack/pack-source';
 import { caloriesOf, generateRecipes } from '../../examples/nutrition-pack/recipe-generator';
+import type { Db } from '../../examples/nutrition-pack/db/client';
+import { seedRecipes } from '../../examples/nutrition-pack/db/seed';
 import { loadRecipesFromFile } from '../../examples/nutrition-pack/recipes-file';
 
 /** Tabela que "conhece" qualquer chave, com kcal estável por chave (30..329). */
@@ -127,5 +129,39 @@ describe('PACK_RECIPES_FILE no pack', () => {
 
   it('arquivo inexistente falha sem inventar receitas', async () => {
     await expect(loadPack({ PACK_RECIPES_FILE: './nao-existe.jsonl' })).rejects.toThrow();
+  });
+});
+
+describe('seedRecipes (validação antes de gravar)', () => {
+  // Só o SELECT de `foods` é usado antes da validação; qualquer gravação aqui quebraria o teste.
+  const dbWith = (keys: string[]) =>
+    ({ select: () => ({ from: async () => keys.map((key) => ({ key })) }) }) as unknown as Db;
+  const withKey = (id: string, key?: string) =>
+    line(id, { ingredients: [{ name: 'tomate', ...(key ? { key } : {}), grams: 100 }] });
+
+  it('alimento que não existe em foods falha citando receita e chave, sem gravar', async () => {
+    await withTempDir(async (dir) => {
+      const path = join(dir, 'r.jsonl');
+      writeFileSync(path, [withKey('a', 'tomate'), withKey('b', 'inexistente')].join('\n'));
+      await expect(seedRecipes(dbWith(['tomate']), path)).rejects.toThrow(
+        'Receita "b" usa o alimento "inexistente"',
+      );
+    });
+  });
+
+  it('ingrediente sem key (arquivo antigo) pede para gerar de novo', async () => {
+    await withTempDir(async (dir) => {
+      const path = join(dir, 'r.jsonl');
+      writeFileSync(path, withKey('a'));
+      await expect(seedRecipes(dbWith(['tomate']), path)).rejects.toThrow('sem "key"');
+    });
+  });
+
+  it('arquivo vazio não grava nada', async () => {
+    await withTempDir(async (dir) => {
+      const path = join(dir, 'r.jsonl');
+      writeFileSync(path, '');
+      expect(await seedRecipes(dbWith([]), path)).toEqual({ written: 0, ingredients: 0 });
+    });
   });
 });

@@ -34,6 +34,7 @@ Depois: `pnpm typecheck`, `pnpm test`, `pnpm lint`, `pnpm build`.
 | 5 | Adaptadores Ollama e Gemini (geração e embeddings) | `src/providers/*` | feito |
 | 6 | Pack de exemplo, quickstart e teste de arquitetura | `examples/nutrition-pack/*`, `tests/architecture/*` | feito (execução real pendente de chave e Postgres) |
 | 7 | Integração com pgvector real e reindexação | `PGVECTOR_URL`, docker-compose do epic-003; `rebuildIndex` (`examples/nutrition-pack/reindex.ts`) e `pnpm db:reindex`: descarta o índice e reindexa com o modelo e a dimensão atuais (regra 17) | feito |
+| 8 | Experimento LangChain/OpenRouter (isolado, ADR-012): adaptadores `Provider`/`Embeddings` e pipeline em LCEL com o mesmo pack | `experiments/langchain/*` | feito (testes sem rede; comparação real pendente da chave) |
 
 Depois da trilha manual: migração para LangChain/OpenRouter.
 

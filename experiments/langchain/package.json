@@ -1,0 +1,20 @@
+{
+  "name": "ai-kit-experiment-langchain",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Experimento isolado (ADR-012): LangChain/OpenRouter como adaptadores do kit e pipeline em LCEL.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node ../../node_modules/vitest/vitest.mjs run",
+    "typecheck": "node ../../node_modules/typescript/bin/tsc --noEmit -p tsconfig.json",
+    "compare": "node --env-file=../../.env --import ../../node_modules/tsx/dist/loader.mjs src/compare.ts"
+  },
+  "dependencies": {
+    "@langchain/core": "^1.5.1",
+    "@langchain/openai": "^1.8.6",
+    "@langchain/openrouter": "^0.4.27"
+  }
+}

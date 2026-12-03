@@ -230,6 +230,13 @@
 
   async function runMoment(n, path, body) {
     setBusy(true, `Momento ${n} em andamento…`);
+    if (n === 3) {
+      // Cada consulta começa limpa: some o que a anterior deixou (eventos do momento 3 e o resultado).
+      // Os eventos dos momentos 1 e 2 (montagem e indexação) continuam, porque a consulta depende deles.
+      state.events = state.events.filter((e) => e.moment !== 3);
+      state.result = null;
+      renderAll();
+    }
     try {
       const data = await call(path, body);
       data.events.forEach((e) => state.events.push({ ...e, moment: n, seq: state.seq++ }));

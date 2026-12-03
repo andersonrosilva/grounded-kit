@@ -14,7 +14,12 @@ import {
   TACO_FOOD_COLUMNS,
 } from './load-dataset';
 import { loadRecipesFromFile, PACK_RECIPES_FILE_ENV } from './recipes-file';
-import { createNutritionPack, type NutritionInput, type NutritionOutput } from './pack';
+import {
+  createNutritionPack,
+  resolveCalorieTolerance,
+  type NutritionInput,
+  type NutritionOutput,
+} from './pack';
 
 export const PACK_SOURCE_ENV = 'PACK_SOURCE';
 
@@ -75,5 +80,7 @@ async function withRecipesFile(
 export async function loadPack(
   env: Record<string, string | undefined>,
 ): Promise<DomainPack<NutritionInput, NutritionOutput>> {
-  return createNutritionPack(await loadPackData(env));
+  return createNutritionPack(await loadPackData(env), {
+    calorieTolerance: resolveCalorieTolerance(env),
+  });
 }

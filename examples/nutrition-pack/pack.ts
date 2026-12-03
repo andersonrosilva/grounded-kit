@@ -52,8 +52,25 @@ const mentions = (text: string, allergen: string): boolean => {
   return new RegExp(`(^|[^a-z0-9])${escaped}s?($|[^a-z0-9])`).test(text);
 };
 
-/** Calorias declaradas devem ficar a até 10% da soma `gramas x kcal/100 g` pela tabela. */
-const CALORIE_TOLERANCE = 0.1;
+/** Tolerância padrão: calorias declaradas a até 10% da soma `gramas x kcal/100 g` pela tabela. */
+export const DEFAULT_CALORIE_TOLERANCE = 0.1;
+export const CALORIE_TOLERANCE_ENV = 'CALORIE_TOLERANCE';
+
+/**
+ * Lê a tolerância da variável `CALORIE_TOLERANCE` (fração: 0.1 = 10%). Ausente/vazia = padrão.
+ * Valor que não seja número entre 0 e 1 falha cedo, citando só o nome da variável.
+ */
+export function resolveCalorieTolerance(env: Record<string, string | undefined>): number {
+  const raw = env[CALORIE_TOLERANCE_ENV]?.trim();
+  if (!raw) return DEFAULT_CALORIE_TOLERANCE;
+  const value = Number(raw.replace(',', '.'));
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    throw new Error(
+      `${CALORIE_TOLERANCE_ENV} inválida: use uma fração entre 0 e 1 (ex.: 0.1 = 10%).`,
+    );
+  }
+  return value;
+}
 
 type NutritionTable = PackData['table'];
 
@@ -80,7 +97,10 @@ const suggestFoods = (table: NutritionTable, text: string, limit: number): strin
     .map(({ key }) => key);
 };
 
-const createCaloriesValidator = (table: NutritionTable): Validator<NutritionOutput> => ({
+const createCaloriesValidator = (
+  table: NutritionTable,
+  tolerance: number,
+): Validator<NutritionOutput> => ({
   id: 'calories-match-table',
   validate(output) {
     let expected = 0;
@@ -97,10 +117,10 @@ const createCaloriesValidator = (table: NutritionTable): Validator<NutritionOutp
       }
       expected += (grams * fact.kcalPer100g) / 100;
     }
-    if (Math.abs(output.calories - expected) > expected * CALORIE_TOLERANCE) {
+    if (Math.abs(output.calories - expected) > expected * tolerance) {
       return {
         ok: false,
-        error: `Calorias declaradas (${output.calories}) divergem da soma pela tabela (${Math.round(expected)}) além de 10%`,
+        error: `Calorias declaradas (${output.calories}) divergem da soma pela tabela (${Math.round(expected)}) além de ${Math.round(tolerance * 100)}%`,
       };
     }
     return { ok: true };
@@ -151,9 +171,11 @@ const createPostAllergenGuardrail = (
 /**
  * Cria o pack. Sem argumento, usa os dados de `data.ts` (fixture dos testes, sem banco); com `data`, usa os itens e a
  * tabela recebidos (ex.: lidos do Postgres por `loadPackDataFromDb`). A política (guardrails e validator) é a mesma.
+ * `options.calorieTolerance` (fração, padrão 0.1) ajusta o validator de calorias; vem de `CALORIE_TOLERANCE`.
  */
 export function createNutritionPack(
   data: PackData = { items: getKnowledgeItems(), table: getNutritionTable() },
+  options: { calorieTolerance?: number } = {},
 ): DomainPack<NutritionInput, NutritionOutput> {
   return definePack<NutritionInput, NutritionOutput>({
     id: 'nutrition-pack',
@@ -176,7 +198,9 @@ Use nomes de ingredientes exatamente como na tabela nutricional. Alguns nomes v�
       items: data.items,
       toQuery: (input) => input.request,
     },
-    validators: [createCaloriesValidator(data.table)],
+    validators: [
+      createCaloriesValidator(data.table, options.calorieTolerance ?? DEFAULT_CALORIE_TOLERANCE),
+    ],
     guardrails: [preAllergenGuardrail, createPostAllergenGuardrail(data.table)],
   });
 }

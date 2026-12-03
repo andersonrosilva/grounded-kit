@@ -19,6 +19,7 @@ import {
   type NutritionInput,
   type NutritionOutput,
   createNutritionPack,
+  resolveCalorieTolerance,
 } from '../nutrition-pack/pack';
 import { throttleEmbeddings } from '../nutrition-pack/throttled-embeddings';
 import { loadPackData } from '../nutrition-pack/pack-source';
@@ -227,7 +228,7 @@ export function status(env: Env) {
 async function mount(env: Env, rec: Recorder, source?: 'file' | 'db') {
   const effective: Env = { ...env, ...(source ? { PACK_SOURCE: source } : {}) };
   const data = await loadPackData(effective);
-  const pack = createNutritionPack(data);
+  const pack = createNutritionPack(data, { calorieTolerance: resolveCalorieTolerance(effective) });
   mounted = { pack, data };
   const names = Object.keys(data.table);
   const withAllergens = names.filter((n) => (data.table[n]?.allergens?.length ?? 0) > 0);

@@ -89,6 +89,56 @@ flowchart TB
   class V table
 ```
 
+### A tabela nutricional (TACO) e o validator de calorias
+
+A **tabela nutricional** (nome do alimento → kcal por 100 g) é o dado de referência do exemplo. Ela **não faz parte do
+motor** (CR-01): mora em `examples/` e entra no pack por injeção (`createNutritionPack(data, options)`).
+
+| De onde vem                                                         | O que traz                                                      |
+| ------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `data.ts` (`PACK_SOURCE=file`) ou tabela `foods` (`PACK_SOURCE=db`) | 18 alimentos sintéticos, com kcal **e alérgenos**               |
+| TACO (`PACK_DATA_DIR`, CSV local fora do Git)                       | ~590 alimentos, só `Nome` e `Energia (kcal)`; **sem alérgenos** |
+
+`loadPack` junta as duas (604 nomes no total). Nas chaves em comum a base prevalece e mantém os alérgenos; o
+alimento só da TACO entra com kcal e sem alérgenos. A TACO é lida do CSV a cada montagem do pack: não vai para o
+banco (a menos que rode `pnpm db:seed -- --taco`).
+
+A tabela é usada em **três** lugares:
+
+1. **Validator `calories-match-table`** (etapa Validar): soma `gramas × kcal/100 g` dos ingredientes e compara com as
+   calorias que o modelo declarou. Passa se a diferença ficar a até `CALORIE_TOLERANCE` da soma (padrão `0.1` = 10%,
+   fração entre 0 e 1, configurável no `.env`). Ingrediente fora da tabela reprova. O erro volta ao modelo, que tenta
+   de novo até o limite de tentativas.
+2. **Nomes válidos no prompt** (`suggestFoods`): o validator compara por chave exata, então o prompt lista até 15 nomes
+   da tabela parecidos com o pedido.
+3. **Geração das receitas** (`pnpm recipes:generate`): os ingredientes e as calorias das 300 receitas saem da mesma
+   tabela e da mesma conta do validator.
+
+A tabela **não** influencia o RAG: a recuperação compara o pedido com o texto das receitas. Os alérgenos vêm só da
+fonte base, por isso o guardrail `post` não enxerga alérgenos de alimentos que existem só na TACO.
+
+#### Como isso serve de base para outros domínios
+
+O padrão é geral: **um fato verificável, calculado a partir de uma tabela de referência do domínio, conferido contra o
+que o modelo afirmou.** Para um novo domínio, escreva um pack novo e não toque no motor:
+
+1. **Escolha a tabela de referência** e o fato a conferir. Exemplos: tabela de preços → o total de um orçamento;
+   tabela de dosagens → a dose de uma prescrição; catálogo de peças → a soma de pesos ou custos de uma lista.
+2. **Escreva o validator** (`Validator<TOut>`): recalcule o valor a partir da saída estruturada e da tabela, devolva
+   `{ ok: false, error }` com uma mensagem que diga ao modelo **o que corrigir** (nomes válidos, valor esperado).
+3. **Defina a tolerância** como parâmetro do pack, lido de uma variável de ambiente e validado (como
+   `resolveCalorieTolerance`), em vez de constante escondida.
+4. **Injete os dados** (`{ items, table }`) pela fonte que o domínio usar (arquivo, banco, dataset local), com a
+   política de mesclagem explícita: quem prevalece nas chaves em comum e o que cada fonte **não** traz.
+5. **Coloque a política nos guardrails** (o que pode ou não ser pedido ou devolvido). A tabela diz o que é verdade;
+   o guardrail diz o que é permitido. Se a tabela de referência não traz um atributo de política (como os
+   alérgenos na TACO), a política fica cega a ele: registre essa limitação.
+6. **Alimente o RAG com exemplos** do domínio (`knowledge.items`) e use a mesma tabela para gerá-los, se forem
+   sintéticos, para que passem no validator.
+
+Resumo: o motor garante a ordem das etapas e as tentativas; o pack decide **o que é um fato verificável** e **o que
+é permitido**.
+
 ### Decisões de design (o porquê)
 
 - **Guardrail ≠ Validator (ADR-002).** Guardrail é política (permite, bloqueia ou modifica). Validator é fato
@@ -122,7 +172,7 @@ flowchart TB
   fixos (um `ok` e um `blocked`); o playground tem uma aba "Kit real" que roda o pipeline de verdade e mostra o dado cru de cada etapa (`pnpm playground`).
 - **Pack de nutrição: a política mora no pack (CR-02).** Alérgenos são restrição, verificada por guardrails `pre`
   (pedido) e `post` (receita, pelo mapa de alérgenos da tabela). O validator confere as calorias declaradas contra a
-  tabela, com tolerância de 10%; ingrediente fora da tabela reprova. Texto e alérgenos são normalizados (minúsculas,
+  tabela, com tolerância de 10% por padrão (`CALORIE_TOLERANCE`); ingrediente fora da tabela reprova. Texto e alérgenos são normalizados (minúsculas,
   sem acento, sem espaços) e alérgeno em branco é descartado, para não casar com qualquer pedido. A busca é por
   **palavra inteira** (com plural simples): "ovo" casa com "ovos", mas não com "ovomaltine".
 - **TACO amplia a tabela de calorias, sem trazer alérgenos (`pack-source.ts`).** Com `PACK_DATA_DIR`, `loadPack`

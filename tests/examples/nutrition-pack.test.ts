@@ -13,6 +13,7 @@ import { getKnowledgeItems } from '../../examples/nutrition-pack/data';
 import {
   createNutritionOutputSchema,
   createNutritionPack,
+  resolveCalorieTolerance,
   type NutritionInput,
   type NutritionOutput,
 } from '../../examples/nutrition-pack/pack';
@@ -58,8 +59,8 @@ async function verdictOf(
   return { action: 'allow' };
 }
 
-function failures(output: NutritionOutput): string[] {
-  const pack = createNutritionPack();
+function failures(output: NutritionOutput, calorieTolerance?: number): string[] {
+  const pack = createNutritionPack(undefined, { calorieTolerance });
   return (pack.validators ?? []).flatMap((validator) => {
     const result = validator.validate(output);
     return result.ok ? [] : [result.error];
@@ -209,6 +210,14 @@ describe('createNutritionPack · validator de calorias', () => {
     expect(errors.join(' ')).toMatch(/calor/i);
   });
 
+  it('a tolerância é configurável: mais larga aprova, mais estreita reprova, e a mensagem acompanha', () => {
+    const off = { ...VALID, calories: 320 }; // ~16% acima de 275
+    expect(failures(off)).not.toEqual([]);
+    expect(failures(off, 0.2)).toEqual([]);
+    const strict = failures({ ...VALID, calories: 290 }, 0.02);
+    expect(strict.join(' ')).toContain('além de 2%');
+  });
+
   it('reprova ingrediente que não está na tabela', () => {
     const errors = failures({
       ...VALID,
@@ -270,5 +279,22 @@ describe('createNutritionPack · de ponta a ponta com o pipeline (provider falso
     expect(result.status).toBe('ok');
     expect(provider.calls).toHaveLength(2);
     expect(provider.calls[1]?.prompt).toMatch(/calor/i);
+  });
+});
+
+describe('resolveCalorieTolerance (variável CALORIE_TOLERANCE)', () => {
+  it('sem valor usa 10%; aceita fração com ponto ou vírgula', () => {
+    expect(resolveCalorieTolerance({})).toBe(0.1);
+    expect(resolveCalorieTolerance({ CALORIE_TOLERANCE: '  ' })).toBe(0.1);
+    expect(resolveCalorieTolerance({ CALORIE_TOLERANCE: '0.15' })).toBe(0.15);
+    expect(resolveCalorieTolerance({ CALORIE_TOLERANCE: '0,2' })).toBe(0.2);
+  });
+
+  it('valor inválido falha citando só o nome da variável', () => {
+    for (const bad of ['abc', '-0.1', '1.5', '15%']) {
+      expect(() => resolveCalorieTolerance({ CALORIE_TOLERANCE: bad })).toThrow(
+        'CALORIE_TOLERANCE inválida',
+      );
+    }
   });
 });

@@ -6,6 +6,7 @@ export default defineConfig({
     'core/index': 'src/core/index.ts',
     'retrieval/index': 'src/retrieval/index.ts',
     'retrieval/pgvector/index': 'src/retrieval/pgvector/index.ts',
+    'retrieval/mongodb/index': 'src/retrieval/mongodb/index.ts',
     'quality/index': 'src/quality/index.ts',
     'ops/index': 'src/ops/index.ts',
     'providers/ollama/index': 'src/providers/ollama/index.ts',

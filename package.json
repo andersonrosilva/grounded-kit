@@ -50,6 +50,11 @@
       "import": "./dist/retrieval/pgvector/index.js",
       "require": "./dist/retrieval/pgvector/index.cjs"
     },
+    "./retrieval/mongodb": {
+      "types": "./dist/retrieval/mongodb/index.d.ts",
+      "import": "./dist/retrieval/mongodb/index.js",
+      "require": "./dist/retrieval/mongodb/index.cjs"
+    },
     "./quality": {
       "types": "./dist/quality/index.d.ts",
       "import": "./dist/quality/index.js",
